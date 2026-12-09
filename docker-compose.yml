@@ -1,0 +1,67 @@
+# Chạy toàn bộ hệ thống: docker compose up -d --build
+#   Web (Vue 3)      http://localhost:8080
+#   API + Swagger    http://localhost:5080/swagger
+#   Hangfire         http://localhost:5080/hangfire
+name: mini-erp
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64            # Apple Silicon chạy qua Rosetta
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "MiniErp@2024"
+      MSSQL_PID: Developer
+    ports: ["1433:1433"]
+    volumes: [sqlserver-data:/var/opt/mssql]
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  mongo:
+    image: mongo:7
+    ports: ["27017:27017"]
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./backend
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__SqlServer: "Server=sqlserver,1433;Database=MiniErp;User Id=sa;Password=MiniErp@2024;TrustServerCertificate=True"
+      ConnectionStrings__Redis: "redis:6379"
+      Mongo__ConnectionString: "mongodb://mongo:27017"
+      Jwt__Key: "${JWT_KEY:-change-this-secret-key-in-production-32+chars}"
+      Swagger__Enabled: "true"
+      Hangfire__Enabled: "true"
+    ports: ["5080:8080"]
+    depends_on:
+      sqlserver: { condition: service_healthy }
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  web:
+    build: ./frontend
+    ports: ["8080:80"]
+    depends_on: [api]
+
+volumes:
+  sqlserver-data:
+  mongo-data:

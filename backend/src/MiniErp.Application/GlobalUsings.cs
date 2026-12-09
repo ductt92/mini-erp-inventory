@@ -1,0 +1,10 @@
+global using FluentValidation;
+global using MediatR;
+global using Microsoft.EntityFrameworkCore;
+global using MiniErp.Application.Common.Exceptions;
+global using MiniErp.Application.Common.Extensions;
+global using MiniErp.Application.Common.Interfaces;
+global using MiniErp.Application.Common.Models;
+global using MiniErp.Domain.Common;
+global using MiniErp.Domain.Entities;
+global using MiniErp.Domain.Enums;
