@@ -1,7 +1,7 @@
 import axios, { AxiosError } from 'axios'
 import { ElMessage } from 'element-plus'
 
-export const http = axios.create({ baseURL: '/api', timeout: 20000 })
+export const http = axios.create({ baseURL: `${import.meta.env.BASE_URL}api`, timeout: 20000 })
 
 http.interceptors.request.use((config) => {
   const token = localStorage.getItem('token')

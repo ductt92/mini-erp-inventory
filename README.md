@@ -181,3 +181,9 @@ Chi tiết request và response xem ở Swagger.
 **Frontend:** Vue 3 (Composition API, `<script setup>`), TypeScript, Vite, Pinia, Vue Router, Element Plus, Axios
 **Test:** xUnit, FluentAssertions, Microsoft.AspNetCore.Mvc.Testing
 **DevOps:** Docker multi-stage, Docker Compose, nginx (reverse proxy `/api`), GitHub Actions (build, test, build image)
+
+## Bản demo trên Vercel + Render
+
+- `ASPNETCORE_ENVIRONMENT=Demo` (`appsettings.Demo.json`): SQLite trong container, không cần SQL Server / Redis / MongoDB / Hangfire, seed dữ liệu mẫu mỗi lần khởi động. Báo cáo dùng bản LINQ thay cho stored procedure.
+- Giao diện build với `VITE_BASE=/mini-erp/` để chạy dưới đường dẫn con; router và axios đọc `import.meta.env.BASE_URL`, nên mặc định vẫn chạy ở `/`.
+- Cấu hình deploy (Render Blueprint, Vercel) nằm ở repo [hanlo-dotnet](https://github.com/ductt92/hanlo-dotnet), deploy chung với Hán Lộ.
