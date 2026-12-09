@@ -49,20 +49,22 @@ onMounted(() => { lookups.load(); load() })
       <div class="spacer" />
       <el-button v-if="auth.can('purchasing')" type="primary" icon="Plus" @click="router.push('/purchase-orders/new')">Tạo đơn mua</el-button>
     </div>
-    <el-table v-loading="loading" :data="rows" border stripe @sort-change="onSort" @row-dblclick="(r: any) => router.push(`/purchase-orders/${r.id}`)">
-      <el-table-column prop="code" label="Số đơn" width="140" sortable="custom">
+    <div class="table-wrap"><el-table v-loading="loading" :data="rows" @sort-change="onSort" @row-dblclick="(r: any) => router.push(`/purchase-orders/${r.id}`)">
+      <el-table-column prop="code" label="Số đơn" width="130" sortable="custom">
         <template #default="{ row }"><router-link :to="`/purchase-orders/${row.id}`">{{ row.code }}</router-link></template>
       </el-table-column>
       <el-table-column prop="orderDate" label="Ngày đặt" width="120" sortable="custom"><template #default="{ row }">{{ date(row.orderDate) }}</template></el-table-column>
-      <el-table-column prop="supplierName" label="Nhà cung cấp" min-width="240" sortable="custom" />
-      <el-table-column prop="warehouseName" label="Kho nhận" width="160" />
-      <el-table-column prop="lineCount" label="Số dòng" width="90" align="right" />
-      <el-table-column prop="totalAmount" label="Tổng tiền" width="160" align="right" sortable="custom"><template #default="{ row }"><span class="num">{{ money(row.totalAmount) }}</span></template></el-table-column>
-      <el-table-column prop="status" label="Trạng thái" width="130" sortable="custom">
-        <template #default="{ row }"><el-tag :type="poStatusType[row.status as PoStatus]">{{ poStatusText[row.status as PoStatus] }}</el-tag></template>
+      <el-table-column prop="supplierName" label="Nhà cung cấp" min-width="220" sortable="custom">
+        <template #default="{ row }"><span class="cell-strong">{{ row.supplierName }}</span></template>
       </el-table-column>
-      <el-table-column prop="createdBy" label="Người tạo" width="110" />
-    </el-table>
+      <el-table-column prop="warehouseName" label="Kho nhận" width="140" />
+      <el-table-column prop="lineCount" label="Số dòng" width="80" align="right" />
+      <el-table-column prop="totalAmount" label="Tổng tiền" width="160" align="right" sortable="custom"><template #default="{ row }"><span class="num cell-strong">{{ money(row.totalAmount) }}</span></template></el-table-column>
+      <el-table-column prop="status" label="Trạng thái" width="140" sortable="custom">
+        <template #default="{ row }"><el-tag disable-transitions :type="poStatusType[row.status as PoStatus]">{{ poStatusText[row.status as PoStatus] }}</el-tag></template>
+      </el-table-column>
+      <el-table-column prop="createdBy" label="Người tạo" width="100" />
+    </el-table></div>
     <div class="pager">
       <el-pagination v-model:current-page="q.page" v-model:page-size="q.pageSize" :total="total" :page-sizes="[10, 20, 50]"
                      layout="total, sizes, prev, pager, next" background @current-change="load" @size-change="search" />

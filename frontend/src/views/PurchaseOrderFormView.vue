@@ -4,11 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, type FormInstance } from 'element-plus'
 import { http, errorMessage } from '@/api/http'
 import { useLookupStore } from '@/stores/lookups'
+import { useMobile } from '@/composables/useMobile'
 import { money, type PurchaseOrderLine } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
 const lookups = useLookupStore()
+const mobile = useMobile()
 const id = computed(() => (route.params.id ? Number(route.params.id) : null))
 const formRef = ref<FormInstance>()
 const saving = ref(false)
@@ -66,24 +68,25 @@ async function save() {
 
 <template>
   <div class="page-card">
-    <el-form ref="formRef" :model="form" :rules="rules" label-width="130px">
+    <h3 class="section-title" style="margin-top: 0">Thông tin đơn</h3>
+    <el-form ref="formRef" :model="form" :rules="rules" label-width="140px" :label-position="mobile ? 'top' : 'right'">
       <el-row :gutter="16">
-        <el-col :span="12"><el-form-item label="Nhà cung cấp" prop="supplierId">
+        <el-col :xs="24" :md="12"><el-form-item label="Nhà cung cấp" prop="supplierId">
           <el-select v-model="form.supplierId" filterable style="width: 100%"><el-option v-for="s in lookups.suppliers" :key="s.id" :label="s.name" :value="s.id" /></el-select>
         </el-form-item></el-col>
-        <el-col :span="12"><el-form-item label="Kho nhận" prop="warehouseId">
+        <el-col :xs="24" :md="12"><el-form-item label="Kho nhận" prop="warehouseId">
           <el-select v-model="form.warehouseId" style="width: 100%"><el-option v-for="w in lookups.warehouses" :key="w.id" :label="w.name" :value="w.id" /></el-select>
         </el-form-item></el-col>
-        <el-col :span="12"><el-form-item label="Ngày đặt" prop="orderDate"><el-date-picker v-model="form.orderDate" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
-        <el-col :span="12"><el-form-item label="Ngày dự kiến nhận"><el-date-picker v-model="form.expectedDate" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
-        <el-col :span="24"><el-form-item label="Ghi chú"><el-input v-model="form.note" type="textarea" :rows="2" /></el-form-item></el-col>
+        <el-col :xs="24" :md="12"><el-form-item label="Ngày đặt" prop="orderDate"><el-date-picker v-model="form.orderDate" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
+        <el-col :xs="24" :md="12"><el-form-item label="Ngày dự kiến nhận"><el-date-picker v-model="form.expectedDate" value-format="YYYY-MM-DD" style="width: 100%" /></el-form-item></el-col>
+        <el-col :xs="24"><el-form-item label="Ghi chú"><el-input v-model="form.note" type="textarea" :rows="2" /></el-form-item></el-col>
       </el-row>
     </el-form>
 
-    <h4>Dòng hàng</h4>
-    <el-table :data="form.lines" border>
+    <h3 class="section-title" style="margin-top: 10px">Dòng hàng</h3>
+    <div class="table-wrap"><el-table :data="form.lines">
       <el-table-column label="#" type="index" width="50" />
-      <el-table-column label="Sản phẩm" min-width="280">
+      <el-table-column label="Sản phẩm" min-width="260">
         <template #default="{ row }">
           <el-select v-model="row.productId" filterable placeholder="Chọn sản phẩm" style="width: 100%" @change="onProduct(row as PurchaseOrderLine)">
             <el-option v-for="p in lookups.products" :key="p.id" :label="`${p.sku} – ${p.name}`" :value="p.id" />
@@ -93,17 +96,17 @@ async function save() {
       <el-table-column label="ĐVT" width="80"><template #default="{ row }">{{ unitOf(row.productId) }}</template></el-table-column>
       <el-table-column label="Số lượng" width="150"><template #default="{ row }"><el-input-number v-model="row.quantity" :min="1" controls-position="right" style="width: 100%" /></template></el-table-column>
       <el-table-column label="Đơn giá" width="190"><template #default="{ row }"><el-input-number v-model="row.unitPrice" :min="0" :step="1000" controls-position="right" style="width: 100%" /></template></el-table-column>
-      <el-table-column label="Thành tiền" width="160" align="right"><template #default="{ row }"><span class="num">{{ money(row.quantity * row.unitPrice) }}</span></template></el-table-column>
+      <el-table-column label="Thành tiền" width="160" align="right"><template #default="{ row }"><span class="num cell-strong">{{ money(row.quantity * row.unitPrice) }}</span></template></el-table-column>
       <el-table-column width="60"><template #default="{ $index }"><el-button link type="danger" icon="Delete" @click="form.lines.splice($index, 1)" /></template></el-table-column>
-    </el-table>
-    <div class="toolbar" style="margin-top: 12px">
+    </el-table></div>
+    <div class="toolbar" style="margin: 14px 0 0">
       <el-button icon="Plus" @click="addLine">Thêm dòng</el-button>
       <div class="spacer" />
-      <b>Tổng cộng: <span class="num">{{ money(total) }}</span></b>
+      <div class="total-box"><span>Tổng cộng</span><b>{{ money(total) }}</b></div>
     </div>
-    <div style="text-align: right">
+    <div class="form-actions">
       <el-button @click="router.back()">Huỷ</el-button>
-      <el-button type="primary" :loading="saving" @click="save">Lưu đơn (Nháp)</el-button>
+      <el-button type="primary" icon="Check" :loading="saving" @click="save">Lưu đơn (Nháp)</el-button>
     </div>
   </div>
 </template>

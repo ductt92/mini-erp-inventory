@@ -6,6 +6,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { http, errorMessage } from '@/api/http'
+import { useMobile } from '@/composables/useMobile'
 
 export interface Column {
   prop: string
@@ -45,6 +46,7 @@ const props = withDefaults(defineProps<{
   toPayload?: (form: Record<string, any>, isEdit: boolean) => any
 }>(), { canCreate: true, canEdit: true, canDelete: true, filters: () => [] })
 
+const mobile = useMobile()
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
 const rows = ref<any[]>([])
@@ -145,7 +147,7 @@ defineExpose({ load })
 <template>
   <div class="page-card">
     <div class="toolbar">
-      <el-input v-model="query.search" placeholder="Tìm kiếm..." clearable style="width: 260px" prefix-icon="Search"
+      <el-input v-model="query.search" placeholder="Tìm kiếm…" clearable style="width: 260px" prefix-icon="Search"
                 @keyup.enter="onSearch" @clear="onSearch" />
       <el-select v-for="f in filters" :key="f.prop" v-model="query[f.prop]" :placeholder="f.label" clearable
                  style="width: 180px" @change="onSearch">
@@ -157,22 +159,22 @@ defineExpose({ load })
       <el-button v-if="canCreate" type="primary" icon="Plus" @click="openCreate">Thêm {{ entityName }}</el-button>
     </div>
 
-    <el-table v-loading="loading" :data="rows" border stripe @sort-change="onSort">
+    <div class="table-wrap"><el-table v-loading="loading" :data="rows" @sort-change="onSort">
       <el-table-column v-for="c in columns" :key="c.prop" :prop="c.prop" :label="c.label" :width="c.width"
                        :min-width="c.minWidth" :align="c.align" :sortable="c.sortable ? 'custom' : false">
         <template #default="{ row }">
-          <el-tag v-if="c.tag" :type="c.tag(row).type" size="small">{{ c.tag(row).text }}</el-tag>
+          <el-tag disable-transitions v-if="c.tag" :type="c.tag(row).type">{{ c.tag(row).text }}</el-tag>
           <span v-else :class="{ num: c.align === 'right' }">{{ c.format ? c.format(row[c.prop], row) : row[c.prop] }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="canEdit || canDelete || $slots.actions" label="Thao tác" width="170" fixed="right">
+      <el-table-column v-if="canEdit || canDelete || $slots.actions" label="Thao tác" width="150" :fixed="mobile ? false : 'right'">
         <template #default="{ row }">
           <slot name="actions" :row="row" />
           <el-button v-if="canEdit" link type="primary" icon="Edit" @click="openEdit(row)">Sửa</el-button>
           <el-button v-if="canDelete" link type="danger" icon="Delete" @click="remove(row)">Xoá</el-button>
         </template>
       </el-table-column>
-    </el-table>
+    </el-table></div>
 
     <div class="pager">
       <el-pagination v-model:current-page="query.page" v-model:page-size="query.pageSize" :total="total"
@@ -180,8 +182,8 @@ defineExpose({ load })
                      @current-change="load" @size-change="onSearch" />
     </div>
 
-    <el-dialog v-model="dialog" :title="(isEdit ? 'Sửa ' : 'Thêm ') + entityName" width="560px" destroy-on-close>
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="150px" @submit.prevent="save">
+    <el-dialog append-to-body v-model="dialog" :title="(isEdit ? 'Sửa ' : 'Thêm ') + entityName" width="560px" destroy-on-close>
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="150px" :label-position="mobile ? 'top' : 'right'" @submit.prevent="save">
         <el-form-item v-for="f in visibleFields" :key="f.prop" :label="f.label" :prop="f.prop">
           <el-input-number v-if="f.type === 'number'" v-model="form[f.prop]" :min="f.min ?? 0" controls-position="right" style="width: 100%" />
           <el-switch v-else-if="f.type === 'switch'" v-model="form[f.prop]" />

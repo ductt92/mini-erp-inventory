@@ -19,20 +19,22 @@ const summary = computed(() => ['Tổng', '', money(sum('totalPurchased')), mone
 <template>
   <div class="page-card">
     <div class="toolbar">
-      <span>Tính đến ngày</span>
+      <span class="toolbar__label">Tính đến ngày</span>
       <el-date-picker v-model="asOf" value-format="YYYY-MM-DD" @change="load" />
-      <el-text type="info">Dữ liệu từ stored procedure <code>sp_GetSupplierDebt</code>: đã nhập kho − đã chi; quá hạn theo hạn nợ của từng NCC.</el-text>
+      <p class="note" style="margin: 0; flex: 1 1 280px">Dữ liệu từ stored procedure <code>sp_GetSupplierDebt</code>: đã nhập kho − đã chi; quá hạn theo hạn nợ của từng NCC.</p>
     </div>
-    <el-table v-loading="loading" :data="rows" border stripe show-summary :summary-method="() => summary">
+    <div class="table-wrap"><el-table v-loading="loading" :data="rows" show-summary :summary-method="() => summary">
       <el-table-column prop="supplierCode" label="Mã" width="100" />
-      <el-table-column prop="supplierName" label="Nhà cung cấp" min-width="240" />
-      <el-table-column label="Đã mua" width="170" align="right"><template #default="{ row }">{{ money(row.totalPurchased) }}</template></el-table-column>
-      <el-table-column label="Đã trả" width="170" align="right"><template #default="{ row }">{{ money(row.totalPaid) }}</template></el-table-column>
-      <el-table-column label="Còn nợ" width="170" align="right"><template #default="{ row }"><b>{{ money(row.balance) }}</b></template></el-table-column>
-      <el-table-column label="Quá hạn" width="170" align="right">
-        <template #default="{ row }"><span :style="{ color: row.overdueAmount > 0 ? '#dc2626' : undefined }">{{ money(row.overdueAmount) }}</span></template>
+      <el-table-column prop="supplierName" label="Nhà cung cấp" min-width="220">
+        <template #default="{ row }"><span class="cell-strong">{{ row.supplierName }}</span></template>
+      </el-table-column>
+      <el-table-column label="Đã mua" width="150" align="right"><template #default="{ row }"><span class="num">{{ money(row.totalPurchased) }}</span></template></el-table-column>
+      <el-table-column label="Đã trả" width="150" align="right"><template #default="{ row }"><span class="num">{{ money(row.totalPaid) }}</span></template></el-table-column>
+      <el-table-column label="Còn nợ" width="150" align="right"><template #default="{ row }"><span class="num cell-strong">{{ money(row.balance) }}</span></template></el-table-column>
+      <el-table-column label="Quá hạn" width="150" align="right">
+        <template #default="{ row }"><span class="num" :class="{ neg: row.overdueAmount > 0 }">{{ money(row.overdueAmount) }}</span></template>
       </el-table-column>
       <el-table-column label="Nhập gần nhất" width="130"><template #default="{ row }">{{ date(row.lastReceiptDate) }}</template></el-table-column>
-    </el-table>
+    </el-table></div>
   </div>
 </template>

@@ -4,11 +4,13 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { http, errorMessage } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+import { useMobile } from '@/composables/useMobile'
 import { date, dateTime, money, poStatusText, poStatusType, type PurchaseOrder } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
+const mobile = useMobile()
 const po = ref<PurchaseOrder | null>(null)
 const busy = ref(false)
 const id = Number(route.params.id)
@@ -60,48 +62,70 @@ const timeline = computed(() => {
   const p = po.value
   if (!p) return []
   return [
-    { t: 'Tạo đơn', by: p.createdBy, at: undefined as string | undefined, ok: true },
-    { t: 'Gửi duyệt', by: p.submittedBy, at: p.submittedAt, ok: !!p.submittedAt },
-    { t: p.status === 'Rejected' ? `Từ chối: ${p.rejectReason}` : 'Duyệt', by: p.approvedBy, at: p.approvedAt, ok: !!p.approvedAt },
-    { t: 'Nhập kho', by: p.receivedBy, at: p.receivedAt, ok: !!p.receivedAt }
+    { t: 'Tạo đơn', by: p.createdBy, at: undefined as string | undefined, ok: true, bad: false },
+    { t: 'Gửi duyệt', by: p.submittedBy, at: p.submittedAt, ok: !!p.submittedAt, bad: false },
+    { t: p.status === 'Rejected' ? `Từ chối: ${p.rejectReason}` : 'Duyệt', by: p.approvedBy, at: p.approvedAt, ok: !!p.approvedAt, bad: p.status === 'Rejected' },
+    { t: 'Nhập kho', by: p.receivedBy, at: p.receivedAt, ok: !!p.receivedAt, bad: false }
   ]
 })
 </script>
 
 <template>
-  <div v-if="po" class="page-card">
-    <div class="toolbar">
-      <h2 style="margin: 0">{{ po.code }}</h2>
-      <el-tag :type="poStatusType[po.status]" size="large">{{ poStatusText[po.status] }}</el-tag>
-      <div class="spacer" />
-      <el-button v-for="a in actions" :key="a.key" :type="a.type as any" :loading="busy" @click="run(a.key)">{{ a.label }}</el-button>
-    </div>
-    <el-row :gutter="24">
-      <el-col :span="16">
-        <el-descriptions :column="2" border>
-          <el-descriptions-item label="Nhà cung cấp">{{ po.supplierName }}</el-descriptions-item>
-          <el-descriptions-item label="Kho nhận">{{ po.warehouseName }}</el-descriptions-item>
-          <el-descriptions-item label="Ngày đặt">{{ date(po.orderDate) }}</el-descriptions-item>
-          <el-descriptions-item label="Dự kiến nhận">{{ date(po.expectedDate) }}</el-descriptions-item>
-          <el-descriptions-item label="Ghi chú" :span="2">{{ po.note }}</el-descriptions-item>
-        </el-descriptions>
-        <el-table :data="po.lines" border style="margin-top: 16px" show-summary :summary-method="() => ['', 'Tổng cộng', '', '', '', money(po!.totalAmount)]">
+  <div v-if="po" class="po">
+    <section class="card po__main">
+      <div class="po__head">
+        <div class="po__title">
+          <span class="eyebrow">Đơn mua hàng</span>
+          <h2>{{ po.code }}</h2>
+        </div>
+        <el-tag disable-transitions :type="poStatusType[po.status]" size="large" class="status">{{ poStatusText[po.status] }}</el-tag>
+        <div class="po__actions">
+          <el-button v-for="a in actions" :key="a.key" :type="a.type as any" :loading="busy" @click="run(a.key)">{{ a.label }}</el-button>
+        </div>
+      </div>
+      <el-descriptions :column="mobile ? 1 : 2" border>
+        <el-descriptions-item label="Nhà cung cấp">{{ po.supplierName }}</el-descriptions-item>
+        <el-descriptions-item label="Kho nhận">{{ po.warehouseName }}</el-descriptions-item>
+        <el-descriptions-item label="Ngày đặt">{{ date(po.orderDate) }}</el-descriptions-item>
+        <el-descriptions-item label="Dự kiến nhận">{{ date(po.expectedDate) }}</el-descriptions-item>
+        <el-descriptions-item label="Ghi chú" :span="mobile ? 1 : 2">{{ po.note }}</el-descriptions-item>
+      </el-descriptions>
+      <h3 class="section-title" style="margin-top: 22px">Dòng hàng</h3>
+      <div class="table-wrap">
+        <el-table :data="po.lines" show-summary :summary-method="() => ['', 'Tổng cộng', '', '', '', money(po!.totalAmount)]">
           <el-table-column type="index" label="#" width="50" />
-          <el-table-column label="Sản phẩm" min-width="240"><template #default="{ row }">{{ row.sku }} – {{ row.productName }}</template></el-table-column>
+          <el-table-column label="Sản phẩm" min-width="220">
+            <template #default="{ row }"><span class="cell-strong">{{ row.productName }}</span><span class="cell-sub">{{ row.sku }}</span></template>
+          </el-table-column>
           <el-table-column prop="unit" label="ĐVT" width="80" />
-          <el-table-column prop="quantity" label="SL" width="90" align="right" />
-          <el-table-column label="Đơn giá" width="150" align="right"><template #default="{ row }">{{ money(row.unitPrice) }}</template></el-table-column>
-          <el-table-column label="Thành tiền" width="170" align="right"><template #default="{ row }">{{ money(row.lineTotal) }}</template></el-table-column>
+          <el-table-column prop="quantity" label="SL" width="80" align="right" />
+          <el-table-column label="Đơn giá" width="140" align="right"><template #default="{ row }"><span class="num">{{ money(row.unitPrice) }}</span></template></el-table-column>
+          <el-table-column label="Thành tiền" width="160" align="right"><template #default="{ row }"><span class="num cell-strong">{{ money(row.lineTotal) }}</span></template></el-table-column>
         </el-table>
-      </el-col>
-      <el-col :span="8">
-        <h4 style="margin-top: 0">Quy trình duyệt</h4>
-        <el-timeline>
-          <el-timeline-item v-for="s in timeline" :key="s.t" :type="s.ok ? 'success' : undefined" :hollow="!s.ok" :timestamp="dateTime(s.at)">
-            {{ s.t }} <span v-if="s.by" style="color: #6b7280">– {{ s.by }}</span>
-          </el-timeline-item>
-        </el-timeline>
-      </el-col>
-    </el-row>
+      </div>
+    </section>
+    <aside class="card po__side">
+      <h3 class="card__title">Quy trình duyệt</h3>
+      <p class="card__sub">Mỗi bước ghi người làm và thời điểm</p>
+      <ol class="steps">
+        <li v-for="st in timeline" :key="st.t" :class="{ 'is-done': st.ok && !st.bad, 'is-bad': st.bad }">
+          <span class="steps__dot"><el-icon><CloseBold v-if="st.bad" /><Select v-else-if="st.ok" /></el-icon></span>
+          <div>
+            <div class="steps__t">{{ st.t }}</div>
+            <div v-if="st.by || st.at" class="steps__m">{{ [st.by, dateTime(st.at)].filter(Boolean).join(' · ') }}</div>
+          </div>
+        </li>
+      </ol>
+    </aside>
   </div>
 </template>
+
+<style scoped>
+.po{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+.po__head{display:flex;align-items:center;gap:12px 14px;flex-wrap:wrap;margin-bottom:18px}
+.po__title h2{font:600 26px/1.15 var(--f-serif);letter-spacing:-.01em}
+.po__actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.po__actions .el-button+.el-button{margin-left:0}
+@media (max-width:1100px){.po{grid-template-columns:1fr}}
+@media (max-width:640px){.po__actions{margin-left:0;width:100%}.po__actions .el-button{flex:1}}
+</style>

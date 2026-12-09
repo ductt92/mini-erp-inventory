@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMobile } from '@/composables/useMobile'
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, type FormInstance } from 'element-plus'
 import { http, errorMessage } from '@/api/http'
@@ -55,6 +56,7 @@ async function submit() {
   }
 }
 const req = (m: string) => [{ required: true, message: m }]
+const mobile = useMobile()
 </script>
 
 <template>
@@ -72,32 +74,36 @@ const req = (m: string) => [{ required: true, message: m }]
         <el-button icon="EditPen" @click="open('adjust')">Điều chỉnh</el-button>
       </template>
     </div>
-    <el-table v-loading="loading" :data="rows" border stripe
+    <div class="table-wrap"><el-table v-loading="loading" :data="rows"
               @sort-change="({ prop, order }: any) => { q.sortBy = order ? prop : undefined; q.sortDesc = order === 'descending'; load() }">
-      <el-table-column prop="warehouseName" label="Kho" width="170" sortable="custom" />
-      <el-table-column prop="sku" label="SKU" width="120" sortable="custom" />
-      <el-table-column prop="productName" label="Sản phẩm" min-width="240" sortable="custom" />
-      <el-table-column prop="unit" label="ĐVT" width="80" />
-      <el-table-column prop="quantity" label="Tồn" width="110" align="right" sortable="custom" />
-      <el-table-column prop="reorderLevel" label="Ngưỡng" width="100" align="right" />
-      <el-table-column label="Tình trạng" width="120">
-        <template #default="{ row }"><el-tag :type="row.isLowStock ? 'danger' : 'success'">{{ row.isLowStock ? 'Sắp hết' : 'Đủ hàng' }}</el-tag></template>
+      <el-table-column prop="warehouseName" label="Kho" width="150" sortable="custom" />
+      <el-table-column prop="sku" label="SKU" width="100" sortable="custom" />
+      <el-table-column prop="productName" label="Sản phẩm" min-width="220" sortable="custom">
+        <template #default="{ row }"><span class="cell-strong">{{ row.productName }}</span></template>
       </el-table-column>
-      <el-table-column v-if="auth.can('stockOperator')" label="Thao tác" width="200" fixed="right">
+      <el-table-column prop="unit" label="ĐVT" width="70" />
+      <el-table-column prop="quantity" label="Tồn" width="110" align="right" sortable="custom">
+        <template #default="{ row }"><span class="num" :class="row.isLowStock ? 'neg' : 'cell-strong'">{{ row.quantity }}</span></template>
+      </el-table-column>
+      <el-table-column prop="reorderLevel" label="Ngưỡng" width="90" align="right" />
+      <el-table-column label="Tình trạng" width="124">
+        <template #default="{ row }"><el-tag disable-transitions :type="row.isLowStock ? 'danger' : 'success'">{{ row.isLowStock ? 'Sắp hết' : 'Đủ hàng' }}</el-tag></template>
+      </el-table-column>
+      <el-table-column v-if="auth.can('stockOperator')" label="Thao tác" width="220" :fixed="mobile ? false : 'right'">
         <template #default="{ row }">
           <el-button link type="primary" @click="open('issue', row)">Xuất</el-button>
           <el-button link type="primary" @click="open('transfer', row)">Chuyển</el-button>
           <el-button link type="primary" @click="open('adjust', row)">Điều chỉnh</el-button>
         </template>
       </el-table-column>
-    </el-table>
+    </el-table></div>
     <div class="pager">
       <el-pagination v-model:current-page="q.page" v-model:page-size="q.pageSize" :total="total" :page-sizes="[20, 50, 100]"
                      layout="total, sizes, prev, pager, next" background @current-change="load" @size-change="search" />
     </div>
 
-    <el-dialog v-model="dialog" :title="titles[mode]" width="520px" destroy-on-close>
-      <el-form ref="formRef" :model="form" label-width="140px">
+    <el-dialog append-to-body v-model="dialog" :title="titles[mode]" width="520px" destroy-on-close>
+      <el-form ref="formRef" :model="form" label-width="140px" :label-position="mobile ? 'top' : 'right'">
         <el-form-item v-if="mode !== 'transfer'" label="Kho" prop="warehouseId" :rules="req('Chọn kho')">
           <el-select v-model="form.warehouseId" style="width: 100%"><el-option v-for="w in lookups.warehouses" :key="w.id" :label="w.name" :value="w.id" /></el-select>
         </el-form-item>
@@ -123,7 +129,7 @@ const req = (m: string) => [{ required: true, message: m }]
       </el-form>
       <template #footer>
         <el-button @click="dialog = false">Huỷ</el-button>
-        <el-button type="primary" @click="submit">Ghi sổ</el-button>
+        <el-button type="primary" icon="Check" @click="submit">Ghi sổ</el-button>
       </template>
     </el-dialog>
   </div>
