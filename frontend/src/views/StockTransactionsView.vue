@@ -2,11 +2,11 @@
 import { onMounted, reactive, ref } from 'vue'
 import { http } from '@/api/http'
 import { useLookupStore } from '@/stores/lookups'
-import { dateTime } from '@/api/types'
+import { dateTime, money } from '@/api/types'
 
 const lookups = useLookupStore()
 const types: Record<string, string> = { PurchaseReceipt: 'Nhập mua', Issue: 'Xuất kho', TransferIn: 'Chuyển đến', TransferOut: 'Chuyển đi',
-  AdjustIncrease: 'Điều chỉnh tăng', AdjustDecrease: 'Điều chỉnh giảm' }
+  AdjustIncrease: 'Điều chỉnh tăng', AdjustDecrease: 'Điều chỉnh giảm', SalesDelivery: 'Giao hàng bán' }
 const rows = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -50,6 +50,8 @@ onMounted(() => { lookups.load(); load() })
         <template #default="{ row }"><span class="num" :class="row.quantity > 0 ? 'pos' : 'neg'">{{ row.quantity > 0 ? '+' : '' }}{{ row.quantity }}</span></template>
       </el-table-column>
       <el-table-column prop="balanceAfter" label="Tồn sau" width="100" align="right" />
+      <el-table-column label="Giá vốn" width="120" align="right"><template #default="{ row }"><span class="num">{{ money(row.unitCost) }}</span></template></el-table-column>
+      <el-table-column label="Giá trị" width="140" align="right"><template #default="{ row }"><span class="num" :class="{ neg: row.value < 0 }">{{ money(row.value) }}</span></template></el-table-column>
       <el-table-column prop="referenceCode" label="Chứng từ" width="170" />
       <el-table-column prop="note" label="Ghi chú" min-width="160" />
       <el-table-column prop="createdBy" label="Người ghi" width="110" />

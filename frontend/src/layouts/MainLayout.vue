@@ -14,8 +14,23 @@ const menu: { group: string; items: { path: string; title: string; icon: string;
   { group: '', items: [{ path: '/', title: 'Tổng quan', icon: 'DataBoard' }] },
   { group: 'Mua hàng', items: [
     { path: '/purchase-orders', title: 'Đơn mua hàng', icon: 'Document' },
+    { path: '/purchase-suggestions', title: 'Đề xuất mua', icon: 'MagicStick' },
     { path: '/payments', title: 'Phiếu chi NCC', icon: 'Wallet' },
     { path: '/supplier-debt', title: 'Công nợ phải trả', icon: 'Money', policy: 'finance' }
+  ] },
+  { group: 'Bán hàng', items: [
+    { path: '/sales-orders', title: 'Đơn bán hàng', icon: 'Sell' },
+    { path: '/customer-receipts', title: 'Phiếu thu KH', icon: 'Coin' },
+    { path: '/receivables', title: 'Công nợ phải thu', icon: 'CreditCard', policy: 'finance' },
+    { path: '/customers', title: 'Khách hàng', icon: 'Avatar' },
+    { path: '/pricing', title: 'Bảng giá', icon: 'PriceTag' }
+  ] },
+  { group: 'Kế toán', items: [
+    { path: '/accounting/journal', title: 'Sổ nhật ký chung', icon: 'Reading', policy: 'finance' },
+    { path: '/accounting/ledger', title: 'Sổ cái', icon: 'Collection', policy: 'finance' },
+    { path: '/accounting/reports', title: 'Cân đối & KQKD', icon: 'ScaleToOriginal', policy: 'finance' },
+    { path: '/accounting/revenue-cost', title: 'DT – GV – Lãi gộp', icon: 'TrendCharts', policy: 'finance' },
+    { path: '/accounting/periods', title: 'Khoá sổ', icon: 'Lock', policy: 'finance' }
   ] },
   { group: 'Kho', items: [
     { path: '/stock', title: 'Tồn kho', icon: 'Box' },
@@ -34,21 +49,33 @@ const menu: { group: string; items: { path: string; title: string; icon: string;
 ]
 const visibleMenu = computed(() => menu.map((g) => ({ ...g, items: g.items.filter((i) => !i.policy || auth.can(i.policy)) }))
   .filter((g) => g.items.length))
-const active = computed(() => '/' + (route.path.split('/')[1] ?? ''))
+// mục đang chọn: mục menu dài nhất là tiền tố của đường dẫn (/accounting/ledger, /sales-orders/12)
+const active = computed(() => {
+  const paths = menu.flatMap((g) => g.items.map((i) => i.path))
+  return paths.filter((p) => p !== '/' && (route.path === p || route.path.startsWith(p + '/'))).sort((a, b) => b.length - a.length)[0]
+    ?? '/' + (route.path.split('/')[1] ?? '')
+})
 
 // thanh tab dưới cùng trên điện thoại: bốn màn hay dùng + nút mở menu đầy đủ
 const tabs = [
   { path: '/', title: 'Tổng quan', icon: 'DataBoard' },
+  { path: '/sales-orders', title: 'Đơn bán', icon: 'Sell' },
   { path: '/purchase-orders', title: 'Đơn mua', icon: 'Document' },
-  { path: '/stock', title: 'Tồn kho', icon: 'Box' },
   { path: '/products', title: 'Sản phẩm', icon: 'Goods' }
 ]
 
 const subtitles: Record<string, string> = {
   '/': 'Số liệu kho, mua hàng và công nợ hôm nay',
-  '/purchase-orders': 'Lập đơn, gửi duyệt, duyệt và nhập kho',
-  '/payments': 'Các khoản đã chi cho nhà cung cấp',
-  '/supplier-debt': 'Đã nhập kho trừ đã chi, theo từng nhà cung cấp',
+  '/purchase-orders': 'Lập đơn, duyệt (2 cấp với đơn trên 50 triệu) và nhập kho từng đợt',
+  '/purchase-suggestions': 'Hàng chạm điểm đặt hàng theo tốc độ xuất 90 ngày; tạo đơn nháp theo nhà cung cấp',
+  '/payments': 'Chi trả nhà cung cấp, phân bổ vào từng phiếu nhập',
+  '/supplier-debt': 'Còn phải trả theo nhà cung cấp và tuổi nợ của từng phiếu nhập',
+  '/sales-orders': 'Báo giá theo chính sách, xác nhận, duyệt ngoại lệ và giao hàng',
+  '/customer-receipts': 'Thu tiền khách hàng, phân bổ vào từng đơn đã giao',
+  '/receivables': 'Còn phải thu, hạn mức tín dụng và tuổi nợ',
+  '/customers': 'Mức giá, hạn thanh toán và hạn mức công nợ',
+  '/pricing': 'Mức giá P, giá ưu tiên khách hàng, hợp đồng, khuyến mại, phí và báo giá thử',
+  '/accounting': 'Sổ kép tự sinh từ chứng từ: nhập, xuất, bán, thu, chi',
   '/stock': 'Tồn theo kho; xuất, chuyển và điều chỉnh kiểm kê',
   '/stock-transactions': 'Mọi lần nhập, xuất, chuyển kho và tồn sau mỗi lần',
   '/products': 'Mã hàng, giá vốn, giá bán và ngưỡng tồn tối thiểu',
@@ -58,9 +85,10 @@ const subtitles: Record<string, string> = {
   '/audit-logs': 'Ai đã thêm, sửa, xoá gì và lúc nào',
   '/users': 'Tài khoản đăng nhập và vai trò'
 }
-const subtitle = computed(() => (route.path.split('/').length > 2 ? '' : subtitles[active.value] ?? ''))
+const isChild = computed(() => route.path !== active.value && route.path.startsWith(active.value + '/'))
+const subtitle = computed(() => (isChild.value ? '' : subtitles[active.value] ?? subtitles['/' + (route.path.split('/')[1] ?? '')] ?? ''))
 // màn con (chi tiết, tạo, sửa đơn) có đường quay về danh sách
-const back = computed(() => (route.path.split('/').filter(Boolean).length > 1
+const back = computed(() => (isChild.value
   ? visibleMenu.value.flatMap((g) => g.items).find((i) => i.path === active.value)
   : undefined))
 

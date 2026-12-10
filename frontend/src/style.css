@@ -347,3 +347,11 @@ button.kpi:hover{transform:translateY(-2px);box-shadow:var(--gl-shadow),0 18px 4
 .form-actions .el-button+.el-button{margin-left:0}
 @media (max-width:640px){.form-actions .el-button{flex:1}}
 .section-title{font:600 18px/1.25 var(--f-serif);margin:6px 0 12px}
+
+/* chân hộp thoại có dòng tóm tắt bên trái */
+.dlg-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.dlg-foot>.note{margin-right:auto;text-align:left}
+.dlg-foot .el-button+.el-button{margin-left:0}
+/* cảnh báo chính sách giá */
+.warn-list{margin:0;padding-left:18px;font-size:13px;line-height:1.6;color:var(--seal)}
+.tabs-card{padding-top:8px}

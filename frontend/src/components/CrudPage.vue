@@ -44,6 +44,8 @@ const props = withDefaults(defineProps<{
   canDelete?: boolean
   entityName: string
   toPayload?: (form: Record<string, any>, isEdit: boolean) => any
+  /** Tham số lọc cố định gửi kèm khi tải danh sách (không hiện trên thanh lọc). */
+  baseParams?: Record<string, any>
 }>(), { canCreate: true, canEdit: true, canDelete: true, filters: () => [] })
 
 const mobile = useMobile()
@@ -58,7 +60,7 @@ async function load() {
   loading.value = true
   try {
     const params = Object.fromEntries(Object.entries(query).filter(([, v]) => v !== '' && v !== undefined && v !== null))
-    const { data } = await http.get(props.endpoint, { params })
+    const { data } = await http.get(props.endpoint, { params: { ...props.baseParams, ...params } })
     rows.value = data.items
     total.value = data.total
   } catch (e) {

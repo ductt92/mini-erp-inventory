@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { http } from '@/api/http'
 import { useAuthStore } from '@/stores/auth'
-import { money, poStatusText, type PoStatus } from '@/api/types'
+import { money, poStatusText, short as shortMoney, type PoStatus } from '@/api/types'
 import BarChart from '@/components/BarChart.vue'
 
 const auth = useAuthStore()
@@ -13,6 +13,7 @@ const daily = ref<{ date: string; count: number }[]>([])
 const valuation = ref<any[]>([])
 const orders = ref<any[]>([])
 const debt = ref<any[]>([])
+const sales = ref<any>(null)
 
 onMounted(async () => {
   const [a, b, v, po] = await Promise.all([
@@ -20,6 +21,7 @@ onMounted(async () => {
     http.get('/purchase-orders', { params: { page: 1, pageSize: 200, sortBy: 'orderDate', sortDesc: true } })
   ])
   s.value = a.data
+  sales.value = (await http.get('/analytics/sales-summary')).data
   lowStock.value = b.data
   valuation.value = v.data
   orders.value = po.data.items
@@ -27,11 +29,7 @@ onMounted(async () => {
   if (auth.can('approver')) daily.value = (await http.get('/audit-logs/stats', { params: { days: 14 } })).data.byDay
 })
 /** Tiền rút gọn cho nhãn biểu đồ: 1,2 tỷ / 350 tr / 12 k. */
-const short = (v: number) => {
-  const a = Math.abs(v)
-  const f = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 1 })
-  return a >= 1e9 ? `${f(v / 1e9)} tỷ` : a >= 1e6 ? `${f(v / 1e6)} tr` : a >= 1e3 ? `${f(v / 1e3)} k` : `${v}`
-}
+const short = shortMoney
 const sumBy = (rows: any[], key: (r: any) => string, val: (r: any) => number) => {
   const m = new Map<string, number>()
   for (const r of rows) m.set(key(r), (m.get(key(r)) ?? 0) + val(r))
@@ -53,7 +51,7 @@ const monthly = computed(() => {
 })
 const byWarehouse = computed(() => top(sumBy(valuation.value, (r) => r.warehouseName, (r) => r.stockValue), 6))
 const byCategory = computed(() => top(sumBy(valuation.value, (r) => r.categoryName ?? 'Chưa phân nhóm', (r) => r.stockValue), 6))
-const statusOrder: PoStatus[] = ['Draft', 'Submitted', 'Approved', 'Received', 'Rejected', 'Cancelled']
+const statusOrder: PoStatus[] = ['Draft', 'Submitted', 'AwaitingFinalApproval', 'Approved', 'PartiallyReceived', 'Received', 'Rejected', 'Cancelled']
 const byStatus = computed(() => statusOrder
   .map((st) => ({ label: poStatusText[st], value: orders.value.filter((o) => o.status === st).length }))
   .filter((r) => r.value > 0))
@@ -61,11 +59,20 @@ const debtTop = computed(() => top(debt.value.filter((d) => d.balance > 0)
   .map((d) => ({ label: d.supplierName, value: d.balance })), 6))
 
 const maxDaily = computed(() => Math.max(1, ...daily.value.map((d) => d.count)))
+const salesCards = computed(() => sales.value ? [
+  { t: 'Doanh thu tháng này', v: money(sales.value.revenueThisMonth), icon: 'Sell', c: 'var(--jade)', link: '/accounting/revenue-cost', note: `Lãi gộp ${money(sales.value.grossProfitThisMonth)}` },
+  { t: 'Phải thu khách hàng', v: money(sales.value.receivableBalance), icon: 'CreditCard', c: 'var(--blue)', link: '/receivables', note: `Quá hạn ${money(sales.value.overdueReceivable)}` },
+  { t: 'Việc chờ xử lý', v: `${sales.value.pendingSalesApproval} · ${sales.value.awaitingFinalApproval} · ${sales.value.ordersToDeliver}`, icon: 'Bell', c: 'var(--warn)', link: '/sales-orders',
+    note: 'Đơn bán chờ duyệt · đơn mua chờ duyệt cấp 2 · đơn chờ giao' }
+] : [])
+/** 12 tháng gần nhất: doanh thu và lãi gộp (từ đơn đã giao). */
+const salesMonths = computed(() => (sales.value?.months ?? []).map((m: any) => ({ label: `T${Number(m.month.slice(5))}/${m.month.slice(2, 4)}`, value: m.revenue })))
+const profitMonths = computed(() => (sales.value?.months ?? []).map((m: any) => ({ label: `T${Number(m.month.slice(5))}/${m.month.slice(2, 4)}`, value: m.grossProfit })))
 const cards = computed(() => s.value ? [
   { t: 'Giá trị tồn kho', v: money(s.value.stockValue), icon: 'Box', c: 'var(--jade)', note: 'Theo giá vốn, mọi kho' },
   { t: 'Công nợ phải trả', v: money(s.value.payableBalance), icon: 'Money', c: 'var(--seal)', note: 'Đã nhập kho − đã chi' },
   { t: 'Nhập mua tháng này', v: money(s.value.purchasedThisMonth), icon: 'ShoppingCart', c: 'var(--ok)', note: 'Đơn đã nhập kho trong tháng' },
-  { t: 'Đơn chờ duyệt', v: s.value.pendingApprovalCount, icon: 'Bell', c: 'var(--warn)', link: '/purchase-orders', note: 'Mở danh sách đơn mua' },
+  { t: 'Đơn mua chờ duyệt', v: s.value.pendingApprovalCount, icon: 'Bell', c: 'var(--warn)', link: '/purchase-orders', note: 'Mở danh sách đơn mua' },
   { t: 'Sản phẩm sắp hết', v: s.value.lowStockCount, icon: 'Warning', c: 'var(--violet)', link: '/stock', note: 'Dưới ngưỡng tồn tối thiểu' },
   { t: 'SP / NCC / Kho', v: `${s.value.productCount} / ${s.value.supplierCount} / ${s.value.warehouseCount}`, icon: 'Grid', c: 'var(--blue)', note: 'Danh mục đang dùng' }
 ] : [])
@@ -74,7 +81,7 @@ const cards = computed(() => s.value ? [
 <template>
   <div class="stack">
     <section class="kpis" aria-label="Số liệu chính">
-      <component :is="c.link ? 'button' : 'div'" v-for="c in cards" :key="c.t" class="kpi card" :type="c.link ? 'button' : undefined"
+      <component :is="c.link ? 'button' : 'div'" v-for="c in [...salesCards, ...cards]" :key="c.t" class="kpi card" :type="c.link ? 'button' : undefined"
                  :style="{ '--c': c.c }" @click="c.link && $router.push(c.link)">
         <div class="kpi__head">
           <span class="kpi__icon"><el-icon><component :is="c.icon" /></el-icon></span>
@@ -87,6 +94,16 @@ const cards = computed(() => s.value ? [
     </section>
 
     <div class="grid-2">
+      <section v-if="salesMonths.length" class="card">
+        <h2 class="card__title">Doanh thu 12 tháng</h2>
+        <p class="card__sub">Đơn đã giao, chưa gồm VAT</p>
+        <BarChart :data="salesMonths" direction="v" :format="short" label="Doanh thu theo tháng, 12 tháng gần nhất" />
+      </section>
+      <section v-if="profitMonths.length" class="card">
+        <h2 class="card__title">Lãi gộp 12 tháng</h2>
+        <p class="card__sub">Doanh thu − giá vốn bình quân lúc xuất</p>
+        <BarChart :data="profitMonths" direction="v" color="var(--ok)" :format="short" label="Lãi gộp theo tháng, 12 tháng gần nhất" />
+      </section>
       <section class="card">
         <h2 class="card__title">Nhập mua 6 tháng gần nhất</h2>
         <p class="card__sub">Tổng giá trị đơn đã nhập kho, theo tháng đặt hàng</p>

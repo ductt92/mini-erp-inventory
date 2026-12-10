@@ -8,6 +8,7 @@ const policies = {
   masterDataWrite: ['Admin', 'Manager', 'Staff'],
   masterDataDelete: ['Admin', 'Manager'],
   purchasing: ['Admin', 'Manager', 'Staff'],
+  sales: ['Admin', 'Manager', 'Staff'],
   approver: ['Admin', 'Manager'],
   stockOperator: ['Admin', 'Warehouse'],
   finance: ['Admin', 'Manager'],

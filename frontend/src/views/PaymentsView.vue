@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, ref } from 'vue'
 import CrudPage from '@/components/CrudPage.vue'
+import AllocationDialog from '@/components/AllocationDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useLookupStore } from '@/stores/lookups'
 import { date, money } from '@/api/types'
@@ -9,29 +10,30 @@ const auth = useAuthStore()
 const lookups = useLookupStore()
 onMounted(() => lookups.load())
 const supplierOptions = () => lookups.suppliers.map((s) => ({ label: s.name, value: s.id }))
-const methodOptions = () => ['Chuyển khoản', 'Tiền mặt', 'Bù trừ công nợ'].map((m) => ({ label: m, value: m }))
-const amountRule = { type: 'number', min: 1, message: 'Số tiền phải lớn hơn 0', trigger: 'blur' }
+const page = ref<InstanceType<typeof CrudPage>>()
+const open = ref(false)
+const allocText = (_: any, r: any) => r.allocations.map((a: any) => `${a.receiptCode} (${money(a.amount)})`).join(', ')
 </script>
 
 <template>
-  <CrudPage endpoint="/supplier-payments" entity-name="phiếu chi"
-    :can-create="auth.can('finance')" :can-edit="auth.can('finance')" :can-delete="auth.can('finance')"
-    :defaults="{ supplierId: null, amount: 0, paidAt: new Date().toISOString().slice(0, 10), method: 'Chuyển khoản', note: '' }"
+  <CrudPage ref="page" endpoint="/supplier-payments" entity-name="phiếu chi"
+    :can-create="false" :can-edit="false" :can-delete="auth.can('finance')"
+    :defaults="{}" :fields="[]"
     :filters="[{ prop: 'supplierId', label: 'Nhà cung cấp', options: supplierOptions }]"
-    :to-payload="(f: any) => ({ supplierId: f.supplierId, amount: f.amount, paidAt: f.paidAt, method: f.method, note: f.note })"
     :columns="[
-      { prop: 'code', label: 'Số phiếu', width: 140, sortable: true },
-      { prop: 'supplierName', label: 'Nhà cung cấp', minWidth: 240, sortable: true },
-      { prop: 'paidAt', label: 'Ngày chi', width: 120, sortable: true, format: date },
-      { prop: 'amount', label: 'Số tiền', width: 160, align: 'right', sortable: true, format: money },
-      { prop: 'method', label: 'Hình thức', width: 140 },
-      { prop: 'note', label: 'Ghi chú', minWidth: 200 }
-    ]"
-    :fields="[
-      { prop: 'supplierId', label: 'Nhà cung cấp', type: 'select', required: true, options: supplierOptions },
-      { prop: 'amount', label: 'Số tiền', type: 'number', required: true, rules: [amountRule] },
-      { prop: 'paidAt', label: 'Ngày chi', type: 'date', required: true },
-      { prop: 'method', label: 'Hình thức', type: 'select', options: methodOptions },
-      { prop: 'note', label: 'Ghi chú', type: 'textarea' }
-    ]" />
+      { prop: 'code', label: 'Số phiếu', width: 130, sortable: true },
+      { prop: 'supplierName', label: 'Nhà cung cấp', minWidth: 220, sortable: true },
+      { prop: 'paidAt', label: 'Ngày chi', width: 110, sortable: true, format: date },
+      { prop: 'amount', label: 'Số tiền', width: 150, align: 'right', sortable: true, format: money },
+      { prop: 'method', label: 'Hình thức', width: 120 },
+      { prop: 'allocations', label: 'Phân bổ vào phiếu nhập', minWidth: 260, format: allocText },
+      { prop: 'note', label: 'Ghi chú', minWidth: 180 }
+    ]">
+    <template #toolbar>
+      <el-button v-if="auth.can('finance')" type="primary" icon="Plus" @click="open = true">Lập phiếu chi</el-button>
+    </template>
+  </CrudPage>
+  <AllocationDialog v-model="open" title="Lập phiếu chi nhà cung cấp" party-label="Nhà cung cấp" party-key="supplierId" date-key="paidAt"
+    :parties="supplierOptions()" open-endpoint="/supplier-payments/open-receipts" save-endpoint="/supplier-payments"
+    @saved="page?.load()" />
 </template>
