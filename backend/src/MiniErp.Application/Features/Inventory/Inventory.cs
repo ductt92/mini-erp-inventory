@@ -1,11 +1,13 @@
 using System.Linq.Expressions;
+using MiniErp.Application.Features.Accounting;
 
 namespace MiniErp.Application.Features.Inventory;
 
 public record StockDto(int Id, int WarehouseId, string WarehouseName, int ProductId, string Sku, string ProductName,
     string Unit, int Quantity, int ReorderLevel, bool IsLowStock);
 public record StockTransactionDto(int Id, DateTime CreatedAt, string WarehouseName, string Sku, string ProductName,
-    StockTransactionType Type, int Quantity, int BalanceAfter, string? ReferenceCode, string? Note, string? CreatedBy);
+    StockTransactionType Type, int Quantity, int BalanceAfter, string? ReferenceCode, string? Note, string? CreatedBy,
+    decimal UnitCost, decimal Value);
 
 public record GetStockQuery : PagedRequest, IRequest<PagedResult<StockDto>>
 {
@@ -50,7 +52,7 @@ public class TransferStockValidator : AbstractValidator<TransferStockCommand>
     }
 }
 
-public class InventoryHandlers(IAppDbContext db, InventoryPoster poster, ICacheService cache) :
+public class InventoryHandlers(IAppDbContext db, InventoryPoster poster, LedgerPoster ledger, IDateTimeProvider clock, ICacheService cache) :
     IRequestHandler<GetStockQuery, PagedResult<StockDto>>,
     IRequestHandler<GetStockTransactionsQuery, PagedResult<StockTransactionDto>>,
     IRequestHandler<AdjustStockCommand, StockTransactionDto>,
@@ -100,6 +102,16 @@ public class InventoryHandlers(IAppDbContext db, InventoryPoster poster, ICacheS
         {
             var tx = await poster.PostAsync(r.WarehouseId, r.ProductId, r.Quantity,
                 r.Quantity > 0 ? StockTransactionType.AdjustIncrease : StockTransactionType.AdjustDecrease, null, r.Reason, c);
+            // kiểm kê thừa: Nợ 156 / Có 711; thiếu, hư hỏng: Nợ 811 / Có 156
+            var amount = Math.Abs(tx.Value);
+            var reference = $"KK-{clock.UtcNow:yyyyMMddHHmmss}";
+            tx.ReferenceCode = reference;
+            if (r.Quantity > 0)
+                await ledger.PostAsync(clock.UtcNow, JournalSource.StockAdjust, reference, $"Kiểm kê thừa: {r.Reason}", c,
+                    JournalLine.Dr(Accounts.Inventory, amount), JournalLine.Cr(Accounts.OtherIncome, amount));
+            else
+                await ledger.PostAsync(clock.UtcNow, JournalSource.StockAdjust, reference, $"Kiểm kê thiếu: {r.Reason}", c,
+                    JournalLine.Dr(Accounts.OtherExpense, amount), JournalLine.Cr(Accounts.Inventory, amount));
             await db.SaveChangesAsync(c);
             return tx.Id;
         }, ct);
@@ -112,7 +124,12 @@ public class InventoryHandlers(IAppDbContext db, InventoryPoster poster, ICacheS
         await EnsureExists(r.WarehouseId, r.ProductId, ct);
         var id = await db.ExecuteInTransactionAsync(async c =>
         {
-            var tx = await poster.PostAsync(r.WarehouseId, r.ProductId, -r.Quantity, StockTransactionType.Issue, r.ReferenceCode, r.Note, c);
+            var reference = string.IsNullOrWhiteSpace(r.ReferenceCode) ? $"PX-{clock.UtcNow:yyyyMMddHHmmss}" : r.ReferenceCode.Trim();
+            var tx = await poster.PostAsync(r.WarehouseId, r.ProductId, -r.Quantity, StockTransactionType.Issue, reference, r.Note, c);
+            // xuất dùng nội bộ cho phòng ban: Nợ 642 / Có 156 theo giá vốn bình quân
+            var amount = Math.Abs(tx.Value);
+            await ledger.PostAsync(clock.UtcNow, JournalSource.StockIssue, reference, $"Xuất kho dùng nội bộ{(string.IsNullOrWhiteSpace(r.Note) ? "" : ": " + r.Note)}", c,
+                JournalLine.Dr(Accounts.AdminExpense, amount), JournalLine.Cr(Accounts.Inventory, amount));
             await db.SaveChangesAsync(c);
             return tx.Id;
         }, ct);
@@ -137,7 +154,7 @@ public class InventoryHandlers(IAppDbContext db, InventoryPoster poster, ICacheS
 
     private static readonly Expression<Func<StockTransaction, StockTransactionDto>> Map = t => new StockTransactionDto(
         t.Id, t.CreatedAt, t.Warehouse!.Name, t.Product!.Sku, t.Product.Name, t.Type, t.Quantity, t.BalanceAfter,
-        t.ReferenceCode, t.Note, t.CreatedBy);
+        t.ReferenceCode, t.Note, t.CreatedBy, t.UnitCost, t.Value);
 
     private async Task<StockTransactionDto> Get(int id, CancellationToken ct) =>
         await db.StockTransactions.AsNoTracking().Where(t => t.Id == id).Select(Map).FirstAsync(ct);

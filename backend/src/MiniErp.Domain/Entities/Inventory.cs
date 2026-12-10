@@ -42,6 +42,10 @@ public class StockTransaction : BaseEntity
     /// <summary>Số lượng có dấu: dương = vào kho, âm = ra kho.</summary>
     public int Quantity { get; set; }
     public int BalanceAfter { get; set; }
+    /// <summary>Giá vốn đơn vị tại thời điểm ghi sổ (bình quân gia quyền, hoặc giá nhập với phiếu nhập).</summary>
+    public decimal UnitCost { get; set; }
+    /// <summary>Giá trị có dấu = Quantity × UnitCost.</summary>
+    public decimal Value { get; set; }
     public string? ReferenceCode { get; set; }
     public string? Note { get; set; }
     public DateTime CreatedAt { get; set; }

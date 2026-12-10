@@ -150,9 +150,19 @@ public class PurchaseOrdersController : ApiControllerBase
     [HttpPost("{id:int}/cancel"), Authorize(Policy = Policies.Purchasing)]
     public Task<PurchaseOrderDto> Cancel(int id, CancellationToken ct) => Change(id, PurchaseOrderAction.Cancel, null, ct);
 
-    /// <summary>Thủ kho xác nhận nhập kho: cộng tồn + ghi sổ kho trong 1 transaction.</summary>
+    public record ReceiveRequest(IReadOnlyList<ReceiveLineInput>? Lines, string? Note);
+    /// <summary>
+    /// Thủ kho nhập một đợt: phiếu nhập + cộng tồn + giá vốn bình quân + sổ kho + bút toán trong 1 transaction.
+    /// Không gửi body (hoặc lines rỗng) = nhập hết số còn thiếu.
+    /// </summary>
     [HttpPost("{id:int}/receive"), Authorize(Policy = Policies.StockOperator)]
-    public Task<PurchaseOrderDto> Receive(int id, CancellationToken ct) => Change(id, PurchaseOrderAction.Receive, null, ct);
+    public Task<PurchaseOrderDto> Receive(int id, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ReceiveRequest? body,
+        CancellationToken ct) =>
+        Sender.Send(new ChangePurchaseOrderStatusCommand(id, PurchaseOrderAction.Receive, body?.Note, body?.Lines), ct);
+
+    /// <summary>Chốt đơn thiếu: NCC không giao nốt phần còn lại.</summary>
+    [HttpPost("{id:int}/close-short"), Authorize(Policy = Policies.StockOperator)]
+    public Task<PurchaseOrderDto> CloseShort(int id, RejectRequest body, CancellationToken ct) => Change(id, PurchaseOrderAction.CloseShort, body.Reason, ct);
 
     private Task<PurchaseOrderDto> Change(int id, PurchaseOrderAction action, string? reason, CancellationToken ct) =>
         Sender.Send(new ChangePurchaseOrderStatusCommand(id, action, reason), ct);
@@ -178,6 +188,8 @@ public class SupplierPaymentsController : ApiControllerBase
 {
     [HttpGet] public Task<PagedResult<SupplierPaymentDto>> List([FromQuery] GetPaymentsQuery q, CancellationToken ct) => Sender.Send(q, ct);
     [HttpGet("{id:int}")] public Task<SupplierPaymentDto> Get(int id, CancellationToken ct) => Sender.Send(new GetPaymentByIdQuery(id), ct);
+    /// <summary>Phiếu nhập còn nợ của NCC, để chọn phân bổ phiếu chi.</summary>
+    [HttpGet("open-receipts")] public Task<IReadOnlyList<OpenReceiptDto>> OpenReceipts(int supplierId, CancellationToken ct) => Sender.Send(new GetOpenReceiptsQuery(supplierId), ct);
 
     [HttpPost, Authorize(Policy = Policies.Finance)]
     public async Task<ActionResult<SupplierPaymentDto>> Create(SavePaymentModel model, CancellationToken ct)

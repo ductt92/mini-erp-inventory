@@ -11,6 +11,22 @@ public interface IAppDbContext
     DbSet<PurchaseOrder> PurchaseOrders { get; }
     DbSet<PurchaseOrderLine> PurchaseOrderLines { get; }
     DbSet<SupplierPayment> SupplierPayments { get; }
+    DbSet<GoodsReceipt> GoodsReceipts { get; }
+    DbSet<GoodsReceiptLine> GoodsReceiptLines { get; }
+    DbSet<PaymentAllocation> PaymentAllocations { get; }
+    DbSet<Customer> Customers { get; }
+    DbSet<PriceLevel> PriceLevels { get; }
+    DbSet<PriceRule> PriceRules { get; }
+    DbSet<CustomerFee> CustomerFees { get; }
+    DbSet<SalesOrder> SalesOrders { get; }
+    DbSet<SalesOrderLine> SalesOrderLines { get; }
+    DbSet<SalesOrderFee> SalesOrderFees { get; }
+    DbSet<CustomerReceipt> CustomerReceipts { get; }
+    DbSet<ReceiptAllocation> ReceiptAllocations { get; }
+    DbSet<Account> Accounts { get; }
+    DbSet<JournalEntry> JournalEntries { get; }
+    DbSet<JournalLine> JournalLines { get; }
+    DbSet<AccountingPeriod> AccountingPeriods { get; }
     DbSet<AppUser> Users { get; }
 
     Task<int> SaveChangesAsync(CancellationToken ct = default);

@@ -12,6 +12,7 @@ public static class Policies
     public const string Approver = nameof(Approver);               // Admin, Manager (duyệt / từ chối)
     public const string StockOperator = nameof(StockOperator);     // Admin, Warehouse (nhập / xuất / chuyển kho)
     public const string Finance = nameof(Finance);                 // Admin, Manager (thanh toán, báo cáo công nợ)
+    public const string Sales = nameof(Sales);                     // Admin, Manager, Staff (lập / xác nhận đơn bán)
     public const string AdminOnly = nameof(AdminOnly);
 
     public static void Register(AuthorizationOptions o)
@@ -23,6 +24,7 @@ public static class Policies
         Add(Approver, UserRole.Admin, UserRole.Manager);
         Add(StockOperator, UserRole.Admin, UserRole.Warehouse);
         Add(Finance, UserRole.Admin, UserRole.Manager);
+        Add(Sales, UserRole.Admin, UserRole.Manager, UserRole.Staff);
         Add(AdminOnly, UserRole.Admin);
     }
 }

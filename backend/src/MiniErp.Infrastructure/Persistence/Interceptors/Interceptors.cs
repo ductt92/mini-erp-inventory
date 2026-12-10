@@ -8,7 +8,7 @@ using MiniErp.Domain.Common;
 
 namespace MiniErp.Infrastructure.Persistence.Interceptors;
 
-/// <summary>Tự điền CreatedAt/By, UpdatedAt/By cho mọi AuditableEntity.</summary>
+/// <summary>Tự điền CreatedAt/By, UpdatedAt/By cho mọi AuditableEntity (giữ nguyên nếu đã gán sẵn, ví dụ khi seed dữ liệu lịch sử).</summary>
 public class AuditableEntityInterceptor(ICurrentUser user, IDateTimeProvider clock) : SaveChangesInterceptor
 {
     public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
@@ -20,8 +20,8 @@ public class AuditableEntityInterceptor(ICurrentUser user, IDateTimeProvider clo
             {
                 if (entry.State == EntityState.Added)
                 {
-                    entry.Entity.CreatedAt = clock.UtcNow;
-                    entry.Entity.CreatedBy = user.UserName;
+                    if (entry.Entity.CreatedAt == default) entry.Entity.CreatedAt = clock.UtcNow;
+                    entry.Entity.CreatedBy ??= user.UserName;
                 }
                 else if (entry.State == EntityState.Modified)
                 {

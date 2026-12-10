@@ -3,8 +3,8 @@ using System.Linq.Expressions;
 namespace MiniErp.Application.Features.Products;
 
 public record ProductDto(int Id, string Sku, string Name, int CategoryId, string CategoryName, string Unit,
-    decimal CostPrice, decimal SalePrice, int ReorderLevel, bool IsActive, int TotalQuantity, DateTime CreatedAt);
-public record ProductLookupDto(int Id, string Sku, string Name, string Unit, decimal CostPrice);
+    decimal CostPrice, decimal SalePrice, int ReorderLevel, bool IsActive, int TotalQuantity, DateTime CreatedAt, int VatRate);
+public record ProductLookupDto(int Id, string Sku, string Name, string Unit, decimal CostPrice, decimal SalePrice, int VatRate);
 
 public record GetProductsQuery : PagedRequest, IRequest<PagedResult<ProductDto>>
 {
@@ -15,7 +15,7 @@ public record GetProductByIdQuery(int Id) : IRequest<ProductDto>;
 /// <summary>Danh sách rút gọn cho dropdown – cache trên Redis, xoá cache khi sản phẩm thay đổi.</summary>
 public record GetProductLookupQuery : IRequest<IReadOnlyList<ProductLookupDto>>;
 public record SaveProductModel(string Sku, string Name, int CategoryId, string Unit, decimal CostPrice,
-    decimal SalePrice, int ReorderLevel, bool IsActive);
+    decimal SalePrice, int ReorderLevel, bool IsActive, int VatRate = 10);
 public record CreateProductCommand(SaveProductModel Model) : IRequest<ProductDto>;
 public record UpdateProductCommand(int Id, SaveProductModel Model) : IRequest<ProductDto>;
 public record DeleteProductCommand(int Id) : IRequest;
@@ -31,6 +31,7 @@ public class SaveProductModelValidator : AbstractValidator<SaveProductModel>
         RuleFor(x => x.CostPrice).GreaterThanOrEqualTo(0);
         RuleFor(x => x.SalePrice).GreaterThanOrEqualTo(0);
         RuleFor(x => x.ReorderLevel).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.VatRate).Must(v => v is 0 or 5 or 8 or 10).WithMessage("Thuế suất GTGT chỉ được 0, 5, 8 hoặc 10%.");
     }
 }
 public class CreateProductValidator : AbstractValidator<CreateProductCommand>
@@ -59,7 +60,7 @@ public class ProductHandlers(IAppDbContext db, ICacheService cache) :
 
     private Expression<Func<Product, ProductDto>> ToDto => p => new ProductDto(
         p.Id, p.Sku, p.Name, p.CategoryId, p.Category!.Name, p.Unit, p.CostPrice, p.SalePrice, p.ReorderLevel, p.IsActive,
-        db.StockItems.Where(s => s.ProductId == p.Id).Sum(s => (int?)s.Quantity) ?? 0, p.CreatedAt);
+        db.StockItems.Where(s => s.ProductId == p.Id).Sum(s => (int?)s.Quantity) ?? 0, p.CreatedAt, p.VatRate);
 
     public Task<PagedResult<ProductDto>> Handle(GetProductsQuery r, CancellationToken ct)
     {
@@ -77,7 +78,7 @@ public class ProductHandlers(IAppDbContext db, ICacheService cache) :
     public Task<IReadOnlyList<ProductLookupDto>> Handle(GetProductLookupQuery r, CancellationToken ct) =>
         cache.GetOrCreateAsync<IReadOnlyList<ProductLookupDto>>(CacheAreas.Products, "lookup", async () =>
             await db.Products.AsNoTracking().Where(p => p.IsActive).OrderBy(p => p.Sku)
-                .Select(p => new ProductLookupDto(p.Id, p.Sku, p.Name, p.Unit, p.CostPrice)).ToListAsync(ct),
+                .Select(p => new ProductLookupDto(p.Id, p.Sku, p.Name, p.Unit, p.CostPrice, p.SalePrice, p.VatRate)).ToListAsync(ct),
             TimeSpan.FromMinutes(30), ct);
 
     public async Task<ProductDto> Handle(CreateProductCommand r, CancellationToken ct)
@@ -115,7 +116,9 @@ public class ProductHandlers(IAppDbContext db, ICacheService cache) :
         var sku = m.Sku.Trim().ToUpperInvariant();
         if (await db.Products.AnyAsync(p => p.Sku == sku && p.Id != id, ct)) throw new ConflictException($"SKU '{sku}' đã tồn tại.");
         if (!await db.Categories.AnyAsync(c => c.Id == m.CategoryId, ct)) throw new NotFoundException("Category", m.CategoryId);
-        e.Sku = sku; e.Name = m.Name.Trim(); e.CategoryId = m.CategoryId; e.Unit = m.Unit.Trim(); e.CostPrice = m.CostPrice;
-        e.SalePrice = m.SalePrice; e.ReorderLevel = m.ReorderLevel; e.IsActive = m.IsActive;
+        // giá vốn là bình quân gia quyền do hệ thống tính; chỉ nhập tay được khi sản phẩm chưa phát sinh nhập xuất
+        if (id == null || !await db.StockTransactions.AnyAsync(t => t.ProductId == id, ct)) e.CostPrice = m.CostPrice;
+        e.Sku = sku; e.Name = m.Name.Trim(); e.CategoryId = m.CategoryId; e.Unit = m.Unit.Trim();
+        e.SalePrice = m.SalePrice; e.ReorderLevel = m.ReorderLevel; e.IsActive = m.IsActive; e.VatRate = m.VatRate;
     }
 }

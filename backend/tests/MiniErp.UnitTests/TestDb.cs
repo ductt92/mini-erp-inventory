@@ -25,7 +25,8 @@ public sealed class TestDb : IDisposable
         var cat = new Category { Code = "C1", Name = "Cat" };
         var w1 = new Warehouse { Code = "W1", Name = "Kho 1" };
         var w2 = new Warehouse { Code = "W2", Name = "Kho 2" };
-        var s = new Supplier { Code = "S1", Name = "NCC 1" };
+        var s = new Supplier { Code = "S1", Name = "NCC 1", PaymentTermDays = 30 };
+        Db.Accounts.AddRange(Accounts.Chart.Select(a => new Account { Code = a.Code, Name = a.Name, Type = a.Type, ParentCode = a.Parent }));
         Db.AddRange(cat, w1, w2, s);
         await Db.SaveChangesAsync();
         var p = new Product { Sku = "P1", Name = "SP 1", CategoryId = cat.Id, Unit = "cái", CostPrice = 100, ReorderLevel = 2 };

@@ -15,6 +15,8 @@ public static class DependencyInjection
         });
         services.AddValidatorsFromAssembly(assembly);
         services.AddScoped<Features.Inventory.InventoryPoster>();
+        services.AddScoped<Features.Accounting.LedgerPoster>();
+        services.AddScoped<Features.Sales.PricingService>();
         return services;
     }
 }

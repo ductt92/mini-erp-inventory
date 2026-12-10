@@ -1,9 +1,16 @@
 using System.Linq.Expressions;
+using MiniErp.Application.Common.Services;
+using MiniErp.Application.Features.Accounting;
+using MiniErp.Domain.Services;
 
 namespace MiniErp.Application.Features.Payments;
 
+public record PaymentAllocationDto(int GoodsReceiptId, string ReceiptCode, string PurchaseOrderCode, DateTime DueDate, decimal Amount);
 public record SupplierPaymentDto(int Id, string Code, int SupplierId, string SupplierName, decimal Amount, DateTime PaidAt,
-    string? Method, string? Note, string? CreatedBy);
+    string? Method, string? Note, string? CreatedBy, IReadOnlyList<PaymentAllocationDto> Allocations);
+/// <summary>Phiếu nhập còn nợ của một NCC (để chọn phân bổ).</summary>
+public record OpenReceiptDto(int Id, string Code, string PurchaseOrderCode, DateTime ReceivedAt, DateTime DueDate,
+    decimal TotalAmount, decimal PaidAmount, decimal OpenAmount, int DaysOverdue);
 
 public record GetPaymentsQuery : PagedRequest, IRequest<PagedResult<SupplierPaymentDto>>
 {
@@ -12,7 +19,11 @@ public record GetPaymentsQuery : PagedRequest, IRequest<PagedResult<SupplierPaym
     public DateTime? To { get; init; }
 }
 public record GetPaymentByIdQuery(int Id) : IRequest<SupplierPaymentDto>;
-public record SavePaymentModel(int SupplierId, decimal Amount, DateTime PaidAt, string? Method, string? Note);
+public record GetOpenReceiptsQuery(int SupplierId) : IRequest<IReadOnlyList<OpenReceiptDto>>;
+public record AllocationInput(int DocumentId, decimal Amount);
+/// <summary>Allocations rỗng = tự phân bổ FIFO (phiếu nhập đến hạn sớm nhất trả trước).</summary>
+public record SavePaymentModel(int SupplierId, decimal Amount, DateTime PaidAt, string? Method, string? Note,
+    IReadOnlyList<AllocationInput>? Allocations = null);
 public record CreatePaymentCommand(SavePaymentModel Model) : IRequest<SupplierPaymentDto>;
 public record UpdatePaymentCommand(int Id, SavePaymentModel Model) : IRequest<SupplierPaymentDto>;
 public record DeletePaymentCommand(int Id) : IRequest;
@@ -36,9 +47,14 @@ public class UpdatePaymentValidator : AbstractValidator<UpdatePaymentCommand>
     public UpdatePaymentValidator() => RuleFor(x => x.Model).SetValidator(new SavePaymentModelValidator());
 }
 
-public class PaymentHandlers(IAppDbContext db, IDateTimeProvider clock, ICacheService cache) :
+/// <summary>
+/// Phiếu chi NCC: phân bổ vào từng phiếu nhập còn nợ (FIFO hoặc chỉ định), ghi bút toán Nợ 331 / Có 111|112.
+/// Không chi vượt số đang nợ. Huỷ / sửa phiếu thì gỡ phân bổ và bỏ ghi bút toán (kỳ còn mở).
+/// </summary>
+public class PaymentHandlers(IAppDbContext db, IDateTimeProvider clock, LedgerPoster ledger, ICacheService cache) :
     IRequestHandler<GetPaymentsQuery, PagedResult<SupplierPaymentDto>>,
     IRequestHandler<GetPaymentByIdQuery, SupplierPaymentDto>,
+    IRequestHandler<GetOpenReceiptsQuery, IReadOnlyList<OpenReceiptDto>>,
     IRequestHandler<CreatePaymentCommand, SupplierPaymentDto>,
     IRequestHandler<UpdatePaymentCommand, SupplierPaymentDto>,
     IRequestHandler<DeletePaymentCommand>
@@ -50,7 +66,9 @@ public class PaymentHandlers(IAppDbContext db, IDateTimeProvider clock, ICacheSe
     };
 
     private static readonly Expression<Func<SupplierPayment, SupplierPaymentDto>> ToDto = p =>
-        new SupplierPaymentDto(p.Id, p.Code, p.SupplierId, p.Supplier!.Name, p.Amount, p.PaidAt, p.Method, p.Note, p.CreatedBy);
+        new SupplierPaymentDto(p.Id, p.Code, p.SupplierId, p.Supplier!.Name, p.Amount, p.PaidAt, p.Method, p.Note, p.CreatedBy,
+            p.Allocations.Select(a => new PaymentAllocationDto(a.GoodsReceiptId, a.GoodsReceipt!.Code, a.GoodsReceipt.PurchaseOrder!.Code,
+                a.GoodsReceipt.DueDate, a.Amount)).ToList());
 
     public Task<PagedResult<SupplierPaymentDto>> Handle(GetPaymentsQuery r, CancellationToken ct)
     {
@@ -66,61 +84,100 @@ public class PaymentHandlers(IAppDbContext db, IDateTimeProvider clock, ICacheSe
         await db.SupplierPayments.AsNoTracking().Where(x => x.Id == r.Id).Select(ToDto).FirstOrDefaultAsync(ct)
         ?? throw new NotFoundException("SupplierPayment", r.Id);
 
+    public async Task<IReadOnlyList<OpenReceiptDto>> Handle(GetOpenReceiptsQuery r, CancellationToken ct)
+    {
+        var today = clock.UtcNow.Date;
+        var rows = await db.GoodsReceipts.AsNoTracking().Where(g => g.SupplierId == r.SupplierId)
+            .Select(g => new { g.Id, g.Code, Po = g.PurchaseOrder!.Code, g.ReceivedAt, g.DueDate, g.TotalAmount, g.PaidAmount })
+            .ToListAsync(ct);
+        return rows.Where(g => g.TotalAmount > g.PaidAmount).OrderBy(g => g.DueDate).ThenBy(g => g.Id)
+            .Select(g => new OpenReceiptDto(g.Id, g.Code, g.Po, g.ReceivedAt, g.DueDate, g.TotalAmount, g.PaidAmount,
+                g.TotalAmount - g.PaidAmount, Math.Max(0, (today - g.DueDate.Date).Days)))
+            .ToList();
+    }
+
     public async Task<SupplierPaymentDto> Handle(CreatePaymentCommand r, CancellationToken ct)
     {
-        await EnsureSupplier(r.Model.SupplierId, ct);
-        await EnsureNotOverpaid(r.Model.SupplierId, r.Model.Amount, null, ct);
-        var prefix = $"PC{clock.UtcNow:yyMM}-";
-        var count = await db.SupplierPayments.CountAsync(p => p.Code.StartsWith(prefix), ct);
-        var e = new SupplierPayment { Code = $"{prefix}{count + 1:0000}" };
-        Apply(e, r.Model);
-        db.SupplierPayments.Add(e);
-        await db.SaveChangesAsync(ct);
+        var supplier = await db.Suppliers.FirstOrDefaultAsync(s => s.Id == r.Model.SupplierId, ct) ?? throw new NotFoundException("Supplier", r.Model.SupplierId);
+        var id = await db.ExecuteInTransactionAsync(async c =>
+        {
+            var prefix = $"PC{r.Model.PaidAt:yyMM}-";
+            var e = new SupplierPayment { Code = await CodeGenerator.NextAsync(db.SupplierPayments.Select(p => p.Code), [], prefix, c) };
+            Apply(e, r.Model);
+            db.SupplierPayments.Add(e);
+            await AllocateAndPost(e, supplier, r.Model.Allocations, c);
+            await db.SaveChangesAsync(c);
+            return e.Id;
+        }, ct);
         await cache.InvalidateAsync(CacheAreas.Dashboard, ct);
-        return await Handle(new GetPaymentByIdQuery(e.Id), ct);
+        return await Handle(new GetPaymentByIdQuery(id), ct);
     }
 
     public async Task<SupplierPaymentDto> Handle(UpdatePaymentCommand r, CancellationToken ct)
     {
-        var e = await db.SupplierPayments.FindAsync([r.Id], ct) ?? throw new NotFoundException("SupplierPayment", r.Id);
-        await EnsureSupplier(r.Model.SupplierId, ct);
-        await EnsureNotOverpaid(r.Model.SupplierId, r.Model.Amount, e.Id, ct);
-        Apply(e, r.Model);
-        await db.SaveChangesAsync(ct);
+        var supplier = await db.Suppliers.FirstOrDefaultAsync(s => s.Id == r.Model.SupplierId, ct) ?? throw new NotFoundException("Supplier", r.Model.SupplierId);
+        await db.ExecuteInTransactionAsync(async c =>
+        {
+            var e = await Load(r.Id, c);
+            await Reverse(e, c);
+            await db.SaveChangesAsync(c);
+            Apply(e, r.Model);
+            await AllocateAndPost(e, supplier, r.Model.Allocations, c);
+            await db.SaveChangesAsync(c);
+            return true;
+        }, ct);
         await cache.InvalidateAsync(CacheAreas.Dashboard, ct);
-        return await Handle(new GetPaymentByIdQuery(e.Id), ct);
+        return await Handle(new GetPaymentByIdQuery(r.Id), ct);
     }
 
     public async Task Handle(DeletePaymentCommand r, CancellationToken ct)
     {
-        var e = await db.SupplierPayments.FindAsync([r.Id], ct) ?? throw new NotFoundException("SupplierPayment", r.Id);
-        db.SupplierPayments.Remove(e);
-        await db.SaveChangesAsync(ct);
+        await db.ExecuteInTransactionAsync(async c =>
+        {
+            var e = await Load(r.Id, c);
+            await Reverse(e, c);
+            db.SupplierPayments.Remove(e);
+            await db.SaveChangesAsync(c);
+            return true;
+        }, ct);
         await cache.InvalidateAsync(CacheAreas.Dashboard, ct);
     }
+
+    private async Task<SupplierPayment> Load(int id, CancellationToken ct) =>
+        await db.SupplierPayments.Include(p => p.Allocations).FirstOrDefaultAsync(p => p.Id == id, ct)
+        ?? throw new NotFoundException("SupplierPayment", id);
 
     private static void Apply(SupplierPayment e, SavePaymentModel m)
     {
         e.SupplierId = m.SupplierId; e.Amount = m.Amount; e.PaidAt = m.PaidAt; e.Method = m.Method; e.Note = m.Note;
     }
 
-    /// <summary>Không cho chi vượt số đang nợ = tổng đơn đã nhập kho − các phiếu chi khác.</summary>
-    private async Task EnsureNotOverpaid(int supplierId, decimal amount, int? excludePaymentId, CancellationToken ct)
+    /// <summary>Phân bổ vào phiếu nhập còn nợ và ghi bút toán. Chi vượt tổng nợ → lỗi nghiệp vụ.</summary>
+    private async Task AllocateAndPost(SupplierPayment e, Supplier supplier, IReadOnlyList<AllocationInput>? requested, CancellationToken ct)
     {
-        // Cộng ở phía ứng dụng: SQLite (dùng cho test) không SUM được decimal; số chứng từ mỗi NCC nhỏ.
-        var purchased = (await db.PurchaseOrders
-            .Where(o => o.SupplierId == supplierId && o.Status == PurchaseOrderStatus.Received)
-            .Select(o => o.TotalAmount).ToListAsync(ct)).Sum();
-        var paid = (await db.SupplierPayments
-            .Where(p => p.SupplierId == supplierId && p.Id != excludePaymentId)
-            .Select(p => p.Amount).ToListAsync(ct)).Sum();
-        var balance = purchased - paid;
-        if (amount > balance)
-            throw new DomainException($"Số tiền chi ({amount:N0}) vượt quá công nợ hiện tại ({balance:N0}).");
+        await ledger.EnsureOpenAsync(e.PaidAt, ct);
+        // lọc phần còn nợ ở phía ứng dụng: SQLite (bản demo / test) so sánh decimal không chuẩn
+        var receipts = (await db.GoodsReceipts.Where(g => g.SupplierId == e.SupplierId).ToListAsync(ct)).Where(g => g.OpenAmount > 0).ToList();
+        var allocations = requested is { Count: > 0 }
+            ? Allocator.Manual(receipts.Select(g => (g.Id, g.OpenAmount)), requested.Select(a => new Allocation(a.DocumentId, a.Amount)), e.Amount)
+            : Allocator.Fifo(receipts.Select(g => (g.Id, g.OpenAmount, g.DueDate)), e.Amount);
+        foreach (var a in allocations)
+        {
+            receipts.First(g => g.Id == a.DocumentId).Allocate(a.Amount);
+            e.Allocations.Add(new PaymentAllocation { GoodsReceiptId = a.DocumentId, Amount = a.Amount });
+        }
+        await ledger.PostAsync(e.PaidAt, JournalSource.SupplierPayment, e.Code, $"Chi trả {supplier.Name} ({e.Method ?? "Chuyển khoản"})", ct,
+            JournalLine.Dr(Accounts.Payable, e.Amount, supplier.Code), JournalLine.Cr(Accounts.ForMethod(e.Method), e.Amount));
     }
 
-    private async Task EnsureSupplier(int id, CancellationToken ct)
+    private async Task Reverse(SupplierPayment e, CancellationToken ct)
     {
-        if (!await db.Suppliers.AnyAsync(s => s.Id == id, ct)) throw new NotFoundException("Supplier", id);
+        await ledger.EnsureOpenAsync(e.PaidAt, ct);
+        var ids = e.Allocations.Select(a => a.GoodsReceiptId).ToList();
+        var receipts = await db.GoodsReceipts.Where(g => ids.Contains(g.Id)).ToListAsync(ct);
+        foreach (var a in e.Allocations) receipts.First(g => g.Id == a.GoodsReceiptId).Unallocate(a.Amount);
+        db.PaymentAllocations.RemoveRange(e.Allocations);
+        e.Allocations.Clear();
+        await ledger.UnpostAsync(JournalSource.SupplierPayment, e.Code, ct);
     }
 }

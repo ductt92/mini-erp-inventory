@@ -1,13 +1,21 @@
 using System.Linq.Expressions;
+using MiniErp.Application.Common.Services;
+using MiniErp.Application.Features.Accounting;
 using MiniErp.Application.Features.Inventory;
 
 namespace MiniErp.Application.Features.PurchaseOrders;
 
-public record PurchaseOrderLineDto(int Id, int ProductId, string Sku, string ProductName, string Unit, int Quantity, decimal UnitPrice, decimal LineTotal);
+public record PurchaseOrderLineDto(int Id, int ProductId, string Sku, string ProductName, string Unit, int Quantity, decimal UnitPrice,
+    decimal LineTotal, int ReceivedQuantity, int RemainingQuantity);
+public record GoodsReceiptSummaryDto(int Id, string Code, DateTime ReceivedAt, string? ReceivedBy, DateTime DueDate,
+    decimal TotalAmount, decimal PaidAmount, string? Note, IReadOnlyList<GoodsReceiptLineDto> Lines);
+public record GoodsReceiptLineDto(string Sku, string ProductName, int Quantity, decimal UnitCost);
 public record PurchaseOrderDto(int Id, string Code, int SupplierId, string SupplierName, int WarehouseId, string WarehouseName,
     DateTime OrderDate, DateTime? ExpectedDate, PurchaseOrderStatus Status, decimal TotalAmount, string? Note,
     string? CreatedBy, string? SubmittedBy, DateTime? SubmittedAt, string? ApprovedBy, DateTime? ApprovedAt,
-    string? RejectReason, string? ReceivedBy, DateTime? ReceivedAt, IReadOnlyList<PurchaseOrderLineDto> Lines);
+    string? RejectReason, string? ReceivedBy, DateTime? ReceivedAt, IReadOnlyList<PurchaseOrderLineDto> Lines,
+    string? FirstApprovedBy, DateTime? FirstApprovedAt, bool RequiresSecondApproval, decimal SecondApprovalThreshold,
+    decimal ReceivedAmount, string? ShortCloseReason, IReadOnlyList<GoodsReceiptSummaryDto> Receipts);
 public record PurchaseOrderListItem(int Id, string Code, string SupplierName, string WarehouseName, DateTime OrderDate,
     PurchaseOrderStatus Status, decimal TotalAmount, int LineCount, string? CreatedBy);
 
@@ -26,8 +34,10 @@ public record CreatePurchaseOrderCommand(SavePurchaseOrderModel Model) : IReques
 public record UpdatePurchaseOrderCommand(int Id, SavePurchaseOrderModel Model) : IRequest<PurchaseOrderDto>;
 public record DeletePurchaseOrderCommand(int Id) : IRequest;
 
-public enum PurchaseOrderAction { Submit, Approve, Reject, Reopen, Cancel, Receive }
-public record ChangePurchaseOrderStatusCommand(int Id, PurchaseOrderAction Action, string? Reason = null) : IRequest<PurchaseOrderDto>;
+public enum PurchaseOrderAction { Submit, Approve, Reject, Reopen, Cancel, Receive, CloseShort }
+public record ReceiveLineInput(int ProductId, int Quantity);
+public record ChangePurchaseOrderStatusCommand(int Id, PurchaseOrderAction Action, string? Reason = null,
+    IReadOnlyList<ReceiveLineInput>? ReceiveLines = null) : IRequest<PurchaseOrderDto>;
 
 public class SavePurchaseOrderModelValidator : AbstractValidator<SavePurchaseOrderModel>
 {
@@ -55,7 +65,8 @@ public class UpdatePurchaseOrderValidator : AbstractValidator<UpdatePurchaseOrde
     public UpdatePurchaseOrderValidator() => RuleFor(x => x.Model).SetValidator(new SavePurchaseOrderModelValidator());
 }
 
-public class PurchaseOrderHandlers(IAppDbContext db, ICurrentUser user, IDateTimeProvider clock, InventoryPoster poster, ICacheService cache) :
+public class PurchaseOrderHandlers(IAppDbContext db, ICurrentUser user, IDateTimeProvider clock, InventoryPoster poster,
+    LedgerPoster ledger, ICacheService cache) :
     IRequestHandler<GetPurchaseOrdersQuery, PagedResult<PurchaseOrderListItem>>,
     IRequestHandler<GetPurchaseOrderByIdQuery, PurchaseOrderDto>,
     IRequestHandler<CreatePurchaseOrderCommand, PurchaseOrderDto>,
@@ -88,11 +99,17 @@ public class PurchaseOrderHandlers(IAppDbContext db, ICurrentUser user, IDateTim
         var p = await db.PurchaseOrders.AsNoTracking().Include(x => x.Supplier).Include(x => x.Warehouse)
             .Include(x => x.Lines).ThenInclude(l => l.Product)
             .FirstOrDefaultAsync(x => x.Id == r.Id, ct) ?? throw new NotFoundException("PurchaseOrder", r.Id);
+        var receipts = await db.GoodsReceipts.AsNoTracking().Where(g => g.PurchaseOrderId == p.Id).OrderBy(g => g.ReceivedAt)
+            .Select(g => new GoodsReceiptSummaryDto(g.Id, g.Code, g.ReceivedAt, g.ReceivedBy, g.DueDate, g.TotalAmount, g.PaidAmount, g.Note,
+                g.Lines.Select(l => new GoodsReceiptLineDto(l.Product!.Sku, l.Product.Name, l.Quantity, l.UnitCost)).ToList()))
+            .ToListAsync(ct);
         return new PurchaseOrderDto(p.Id, p.Code, p.SupplierId, p.Supplier!.Name, p.WarehouseId, p.Warehouse!.Name, p.OrderDate,
             p.ExpectedDate, p.Status, p.TotalAmount, p.Note, p.CreatedBy, p.SubmittedBy, p.SubmittedAt, p.ApprovedBy, p.ApprovedAt,
             p.RejectReason, p.ReceivedBy, p.ReceivedAt,
             p.Lines.OrderBy(l => l.Id).Select(l => new PurchaseOrderLineDto(l.Id, l.ProductId, l.Product!.Sku, l.Product.Name,
-                l.Product.Unit, l.Quantity, l.UnitPrice, l.LineTotal)).ToList());
+                l.Product.Unit, l.Quantity, l.UnitPrice, l.LineTotal, l.ReceivedQuantity, l.RemainingQuantity)).ToList(),
+            p.FirstApprovedBy, p.FirstApprovedAt, p.RequiresSecondApproval, PurchaseOrder.SecondApprovalThreshold,
+            p.ReceivedAmount, p.ShortCloseReason, receipts);
     }
 
     public async Task<PurchaseOrderDto> Handle(CreatePurchaseOrderCommand r, CancellationToken ct)
@@ -127,27 +144,38 @@ public class PurchaseOrderHandlers(IAppDbContext db, ICurrentUser user, IDateTim
     public async Task<PurchaseOrderDto> Handle(ChangePurchaseOrderStatusCommand r, CancellationToken ct)
     {
         var now = clock.UtcNow;
+        var isAdmin = user.IsInRole(UserRole.Admin);
         switch (r.Action)
         {
             case PurchaseOrderAction.Approve or PurchaseOrderAction.Reject
-                when !user.IsInRole(UserRole.Admin) && !user.IsInRole(UserRole.Manager):
+                when !isAdmin && !user.IsInRole(UserRole.Manager):
                 throw new ForbiddenAccessException("Chỉ Manager / Admin được duyệt hoặc từ chối đơn.");
-            case PurchaseOrderAction.Receive when !user.IsInRole(UserRole.Admin) && !user.IsInRole(UserRole.Warehouse):
+            case PurchaseOrderAction.Receive or PurchaseOrderAction.CloseShort when !isAdmin && !user.IsInRole(UserRole.Warehouse):
                 throw new ForbiddenAccessException("Chỉ thủ kho / Admin được nhập kho.");
         }
 
         if (r.Action == PurchaseOrderAction.Receive)
         {
-            // Nhập kho: đổi trạng thái đơn + cộng tồn từng dòng + ghi sổ kho, tất cả trong 1 transaction.
+            // Một đợt nhập: phiếu nhập + cộng tồn + giá vốn bình quân + sổ kho + bút toán Nợ 156 / Có 331, tất cả trong 1 transaction.
             await db.ExecuteInTransactionAsync(async c =>
             {
                 var po = await Load(r.Id, c);
-                po.MarkReceived(user.UserName, now);
-                foreach (var line in po.Lines)
-                    await poster.PostAsync(po.WarehouseId, line.ProductId, line.Quantity, StockTransactionType.PurchaseReceipt, po.Code, null, c);
+                var supplier = await db.Suppliers.FirstAsync(s => s.Id == po.SupplierId, c);
+                var quantities = r.ReceiveLines is { Count: > 0 }
+                    ? r.ReceiveLines.GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity))
+                    : po.Lines.Where(l => l.RemainingQuantity > 0).ToDictionary(l => l.ProductId, l => l.RemainingQuantity);
+                var receipt = po.Receive(quantities, user.UserName, now, supplier.PaymentTermDays, r.Reason);
+                receipt.Code = await CodeGenerator.NextAsync(db.GoodsReceipts.Select(g => g.Code), db.GoodsReceipts.Local.Select(g => g.Code), $"PN{now:yyMM}-", c);
+                db.GoodsReceipts.Add(receipt);
+                foreach (var line in receipt.Lines)
+                    await poster.PostAsync(po.WarehouseId, line.ProductId, line.Quantity, StockTransactionType.PurchaseReceipt,
+                        receipt.Code, $"Nhập theo đơn {po.Code}", c, line.UnitCost);
+                await ledger.PostAsync(now, JournalSource.GoodsReceipt, receipt.Code, $"Nhập kho {receipt.Code} theo đơn {po.Code} – {supplier.Name}", c,
+                    JournalLine.Dr(Accounts.Inventory, receipt.TotalAmount), JournalLine.Cr(Accounts.Payable, receipt.TotalAmount, supplier.Code));
                 await db.SaveChangesAsync(c);
                 return true;
             }, ct);
+            await cache.InvalidateAsync(CacheAreas.Products, ct);
         }
         else
         {
@@ -155,10 +183,11 @@ public class PurchaseOrderHandlers(IAppDbContext db, ICurrentUser user, IDateTim
             switch (r.Action)
             {
                 case PurchaseOrderAction.Submit: po.Submit(user.UserName, now); break;
-                case PurchaseOrderAction.Approve: po.Approve(user.UserName, now); break;
+                case PurchaseOrderAction.Approve: po.Approve(user.UserName, now, isAdmin); break;
                 case PurchaseOrderAction.Reject: po.Reject(user.UserName, r.Reason ?? "", now); break;
                 case PurchaseOrderAction.Reopen: po.Reopen(); break;
                 case PurchaseOrderAction.Cancel: po.Cancel(); break;
+                case PurchaseOrderAction.CloseShort: po.CloseShort(user.UserName, r.Reason ?? "", now); break;
             }
             await db.SaveChangesAsync(ct);
         }
@@ -167,7 +196,7 @@ public class PurchaseOrderHandlers(IAppDbContext db, ICurrentUser user, IDateTim
     }
 
     private async Task<PurchaseOrder> Load(int id, CancellationToken ct) =>
-        await db.PurchaseOrders.Include(p => p.Lines).FirstOrDefaultAsync(p => p.Id == id, ct)
+        await db.PurchaseOrders.Include(p => p.Lines).ThenInclude(l => l.Product).FirstOrDefaultAsync(p => p.Id == id, ct)
         ?? throw new NotFoundException("PurchaseOrder", id);
 
     private static void Apply(PurchaseOrder po, SavePurchaseOrderModel m)
@@ -187,11 +216,6 @@ public class PurchaseOrderHandlers(IAppDbContext db, ICurrentUser user, IDateTim
         if (found != ids.Count) throw new NotFoundException("Product", string.Join(",", ids));
     }
 
-    private async Task<string> NextCode(CancellationToken ct)
-    {
-        var prefix = $"PO{clock.UtcNow:yyMM}-";
-        var last = await db.PurchaseOrders.Where(p => p.Code.StartsWith(prefix)).OrderByDescending(p => p.Code).Select(p => p.Code).FirstOrDefaultAsync(ct);
-        var next = last == null ? 1 : int.Parse(last[prefix.Length..]) + 1;
-        return $"{prefix}{next:0000}";
-    }
+    private Task<string> NextCode(CancellationToken ct) =>
+        CodeGenerator.NextAsync(db.PurchaseOrders.Select(p => p.Code), db.PurchaseOrders.Local.Select(p => p.Code), $"PO{clock.UtcNow:yyMM}-", ct);
 }
