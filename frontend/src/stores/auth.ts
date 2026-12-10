@@ -21,7 +21,8 @@ export const useAuthStore = defineStore('auth', () => {
   const isLoggedIn = computed(() => !!token.value)
 
   async function login(username: string, password: string) {
-    const { data } = await http.post('/auth/login', { username, password })
+    // máy chủ demo (gói miễn phí) ngủ khi vắng khách, lần gọi đầu có thể mất gần một phút
+    const { data } = await http.post('/auth/login', { username, password }, { timeout: 90000 })
     token.value = data.accessToken
     user.value = data.user
     localStorage.setItem('token', data.accessToken)

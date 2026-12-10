@@ -10,6 +10,7 @@ const router = useRouter()
 const route = useRoute()
 const form = reactive({ username: 'admin', password: 'Password@123' })
 const loading = ref(false)
+const slow = ref(false)
 const demo = [
   { u: 'admin', r: 'Quản trị – toàn quyền' },
   { u: 'manager', r: 'Quản lý – duyệt đơn, công nợ' },
@@ -19,12 +20,15 @@ const demo = [
 
 async function submit() {
   loading.value = true
+  const timer = setTimeout(() => (slow.value = true), 4000)
   try {
     await auth.login(form.username, form.password)
     router.push((route.query.redirect as string) || '/')
   } catch (e) {
     ElMessage.error(errorMessage(e))
   } finally {
+    clearTimeout(timer)
+    slow.value = false
     loading.value = false
   }
 }
@@ -42,6 +46,7 @@ async function submit() {
           <el-input v-model="form.password" type="password" show-password prefix-icon="Lock" size="large" autocomplete="current-password" />
         </el-form-item>
         <el-button type="primary" native-type="submit" size="large" :loading="loading" class="login__submit">Đăng nhập</el-button>
+        <p v-if="slow" class="login__slow">Máy chủ demo đang khởi động sau thời gian nghỉ, chờ khoảng một phút nhé…</p>
       </el-form>
       <div class="login__demo">
         <div class="eyebrow">Tài khoản demo · mật khẩu <code>Password@123</code></div>
@@ -63,6 +68,7 @@ async function submit() {
 .login__title{font:600 30px/1.14 var(--f-serif);letter-spacing:-.015em;text-align:center}
 .login__meta{margin:8px auto 22px;max-width:330px;font-size:13.5px;line-height:1.6;color:var(--muted);text-align:center}
 .login__submit{width:100%;margin-top:4px}
+.login__slow{margin:10px 0 0;font-size:12.5px;line-height:1.5;color:var(--warn);text-align:center}
 .login__demo{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
 .login__demo .eyebrow{text-align:center;text-transform:none;letter-spacing:0;font-weight:500;font-size:12.5px}
 .login__who{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
