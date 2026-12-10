@@ -55,15 +55,19 @@ public static class DbInitializer
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Dữ liệu mẫu: đủ nhiều để các màn danh sách, báo cáo và biểu đồ có nội dung (≈6 tháng hoạt động).
-    // Sinh bằng Random có seed cố định nên lần nào chạy cũng ra cùng một bộ số. Mọi biến động kho được
-    // xếp theo thời gian rồi mới ghi sổ, nên "tồn sau" của từng dòng sổ kho khớp với tồn hiện tại.
+    // Dữ liệu mẫu: đủ nhiều để các màn danh sách, báo cáo và biểu đồ có nội dung — hoạt động từ đầu năm
+    // thứ ba trước năm hiện tại tới nay (≈4 năm). Sinh bằng Random có seed cố định nên lần nào chạy cũng
+    // ra cùng một bộ số. Mọi biến động kho được xếp theo thời gian rồi mới ghi sổ, nên "tồn sau" của từng
+    // dòng sổ kho khớp với tồn hiện tại.
     // ---------------------------------------------------------------------------------------------
     private static async Task SeedAsync(AppDbContext db, IPasswordHasher hasher, CancellationToken ct)
     {
         var rnd = new Random(2026);
         var now = DateTime.UtcNow;
-        var start = now.Date.AddDays(-180);
+        var start = new DateTime(now.Year - 3, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        var span = (now.Date - start).Days;
+        // giá các năm trước thấp hơn ~4%/năm
+        decimal Inflate(DateTime at) => (decimal)Math.Pow(0.96, (now - at).TotalDays / 365.0);
 
         var hash = hasher.Hash(DemoPassword);
         db.Users.AddRange(
@@ -206,19 +210,22 @@ public static class DbInitializer
                 events.Add((start.AddHours(8), () => Move(db, stock[(wid, pid)], StockTransactionType.AdjustIncrease, qty, start.AddHours(8), "system", null, "Tồn đầu kỳ")));
             }
 
-        // ---- Đơn mua: ~75 đơn trong 6 tháng, càng cũ càng nhiều đơn đã nhập kho ----
+        // ---- Đơn mua: ~0,42 đơn/ngày, công ty lớn dần nên năm sau nhiều đơn hơn năm trước ----
         var staffs = new[] { "staff", "ngoc.le" };
         var approvers = new[] { "manager", "hung.pham" };
         var keepers = new[] { "warehouse", "tam.nguyen" };
         var notes = new[] { null, null, null, "Giao hàng giờ hành chính", "Bổ sung tồn cuối quý", "Hàng cho dự án mở văn phòng mới", "Ưu tiên giao trước ngày 25", "Đã chốt giá qua email", "Mua theo đề xuất phòng IT" };
         var rejectReasons = new[] { "Giá cao hơn báo giá tháng trước, đề nghị đàm phán lại", "Chưa có đề xuất của phòng ban sử dụng", "Vượt ngân sách quý, để sang tháng sau", "Trùng với đơn đang chờ giao" };
         var pos = new List<PurchaseOrder>();
-        for (var i = 0; i < 76; i++)
+        var poCount = (int)(span * 0.42);
+        for (var i = 0; i < poCount; i++)
         {
-            // phân bố ngày: nhiều đơn hơn ở các tháng gần đây
-            var daysAgo = (int)(180 * Math.Pow(rnd.NextDouble(), 1.25));
+            // phân bố ngày: nhiều đơn hơn ở các tháng gần đây; vài đơn đầu tiên ngay sau ngày mở sổ
+            var daysAgo = Math.Min(span - 3, (int)(span * Math.Pow(rnd.NextDouble(), 1.25)));
             var orderAt = now.Date.AddDays(-daysAgo).AddHours(8 + rnd.Next(9)).AddMinutes(rnd.Next(60));
-            var cat = cats[rnd.Next(cats.Length)];
+            // danh mục nhiều mặt hàng thì nhiều đơn hơn (chọn qua một sản phẩm ngẫu nhiên)
+            var catId = activeProducts[rnd.Next(activeProducts.Count)].CategoryId;
+            var cat = cats.First(c => c.Id == catId);
             var supplier = supByCat[cat.Id][rnd.Next(supByCat[cat.Id].Length)];
             var supCats = supByCat.Where(kv => kv.Value.Contains(supplier)).Select(kv => kv.Key).ToHashSet();
             var pool = activeProducts.Where(p => supCats.Contains(p.CategoryId)).OrderBy(_ => rnd.Next()).Take(rnd.Next(1, 6)).ToList();
@@ -228,7 +235,7 @@ public static class DbInitializer
                 Note = notes[rnd.Next(notes.Length)], CreatedBy = staffs[rnd.Next(2)]
             };
             po.SetLines(pool.Select(p => PurchaseOrderLine.Create(p.Id, Math.Max(1, p.ReorderLevel / 2 + rnd.Next(1, 4) * Unit(p)),
-                Math.Round(p.CostPrice * (decimal)(0.94 + rnd.NextDouble() * 0.08) / 100) * 100)));
+                Math.Round(p.CostPrice * Inflate(orderAt) * (decimal)(0.94 + rnd.NextDouble() * 0.08) / 100) * 100)));
 
             var submitAt = orderAt.AddHours(rnd.Next(1, 30));
             var approveAt = submitAt.AddHours(rnd.Next(2, 48));
@@ -272,9 +279,10 @@ public static class DbInitializer
         // ---- Xuất kho cho các phòng ban / dự án ----
         var depts = new[] { "Phòng Kế toán", "Phòng Kinh doanh", "Phòng IT", "Phòng Nhân sự", "Ban Giám đốc", "Dự án Hoà Lạc", "Dự án Nhơn Trạch", "Chi nhánh Đà Nẵng", "Bộ phận Kho vận" };
         var issueNo = new Dictionary<string, int>();
-        for (var i = 0; i < 170; i++)
+        var issueCount = (int)(span * 1.8);
+        for (var i = 0; i < issueCount; i++)
         {
-            var at = start.AddDays(3 + rnd.NextDouble() * 176).Date.AddHours(8 + rnd.Next(9)).AddMinutes(rnd.Next(60));
+            var at = start.AddDays(3 + rnd.NextDouble() * (span - 3)).Date.AddHours(8 + rnd.Next(9)).AddMinutes(rnd.Next(60));
             if (at > now) continue;
             var w = PickWh();
             var p = activeProducts[rnd.Next(activeProducts.Count)];
@@ -287,15 +295,18 @@ public static class DbInitializer
             events.Add((at, () =>
             {
                 var item = stock[(w.Id, p.Id)];
-                var qty = Math.Min(want, item.Quantity - 1); // không xuất sạch kho
+                // kho đang dư nhiều thì phòng ban lấy nhiều hơn, để nhiều năm nhập mua không dồn thành tồn ảo
+                var excess = item.Quantity - (int)(p.ReorderLevel * 1.2) - 2 * Unit(p);
+                var qty = Math.Min(want + Math.Max(0, excess / 2), item.Quantity - 1); // không xuất sạch kho
                 if (qty > 0) Move(db, item, StockTransactionType.Issue, -qty, at, keeper, reference, $"Xuất cho {dept}");
             }));
         }
 
         // ---- Chuyển kho: điều hàng từ kho lớn về kho nhỏ ----
-        for (var i = 0; i < 24; i++)
+        var transferCount = (int)(span * 0.13);
+        for (var i = 0; i < transferCount; i++)
         {
-            var at = start.AddDays(10 + rnd.NextDouble() * 168).Date.AddHours(9 + rnd.Next(8));
+            var at = start.AddDays(10 + rnd.NextDouble() * (span - 10)).Date.AddHours(9 + rnd.Next(8));
             if (at > now) continue;
             var from = activeWhs[rnd.Next(2)];
             var to = activeWhs[rnd.Next(2, activeWhs.Length)];
@@ -315,7 +326,7 @@ public static class DbInitializer
         }
 
         // ---- Kiểm kê cuối mỗi tháng: lệch vài đơn vị ----
-        for (var m = 1; m <= 5; m++)
+        for (var m = 1; ; m++)
         {
             var at = new DateTime(start.Year, start.Month, 1, 16, 30, 0, DateTimeKind.Utc).AddMonths(m).AddDays(-1);
             if (at > now) break;
@@ -370,7 +381,8 @@ public static class DbInitializer
             var due = po.ReceivedAt!.Value.AddDays(term);
             var roll = rnd.NextDouble();
             // quá hạn càng lâu thì càng nhiều khả năng đã trả đủ
-            var share = due < now.AddDays(-30) ? (roll < .85 ? 1m : .5m) : due < now ? (roll < .55 ? 1m : roll < .8 ? .5m : 0m) : (roll < .3 ? .5m : 0m);
+            // nợ cũ hơn 4 tháng đã tất toán hết, chỉ những tháng gần đây còn dư nợ
+            var share = due < now.AddDays(-120) ? 1m : due < now.AddDays(-30) ? (roll < .85 ? 1m : .5m) : due < now ? (roll < .55 ? 1m : roll < .8 ? .5m : 0m) : (roll < .3 ? .5m : 0m);
             if (share == 0) continue;
             var parts = share == 1m && po.TotalAmount > 20_000_000 && roll < .6 ? 2 : 1;
             var paid = 0m;
