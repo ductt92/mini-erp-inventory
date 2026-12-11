@@ -50,7 +50,7 @@ if (!string.Equals(config["Database:Provider"], "Sqlite", StringComparison.Ordin
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
-    c.SwaggerDoc("v1", new OpenApiInfo { Title = "Mini ERP – Inventory & Purchasing API", Version = "v1" });
+    c.SwaggerDoc("v1", new OpenApiInfo { Title = "ERP – Purchasing, Sales, Inventory & Accounting API", Version = "v1" });
     c.CustomSchemaIds(t => t.FullName!.Replace('+', '.'));
     var scheme = new OpenApiSecurityScheme
     {

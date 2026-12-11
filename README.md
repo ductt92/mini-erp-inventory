@@ -1,6 +1,6 @@
-# Mini ERP – Quản lý Kho & Mua hàng
+# ERP – Mua bán, Kho & Kế toán
 
-Ứng dụng web full-stack mô phỏng phân hệ **Mua hàng – Kho – Công nợ nhà cung cấp** của một hệ thống ERP.
+Ứng dụng web full-stack mô phỏng các phân hệ **Mua hàng – Bán hàng – Kho – Công nợ – Kế toán** của một hệ thống ERP.
 Backend dùng **.NET 8 (Clean Architecture + CQRS)**, frontend dùng **Vue 3 + Pinia**. Dữ liệu nghiệp vụ nằm trên **SQL Server**, nhật ký thao tác trên **MongoDB**, cache trên **Redis** và job nền chạy bằng **Hangfire**. Toàn bộ chạy bằng **Docker Compose**.
 
 > Mục tiêu: một dự án nhỏ nhưng đủ các bài toán thật của ERP: CRUD dữ liệu gốc, quy trình duyệt nhiều bước theo vai trò, ghi sổ kho có transaction, báo cáo bằng stored procedure, audit log và job định kỳ.
@@ -185,5 +185,5 @@ Chi tiết request và response xem ở Swagger.
 ## Bản demo trên Vercel + Render
 
 - `ASPNETCORE_ENVIRONMENT=Demo` (`appsettings.Demo.json`): SQLite trong container, không cần SQL Server / Redis / MongoDB / Hangfire, seed dữ liệu mẫu mỗi lần khởi động. Báo cáo dùng bản LINQ thay cho stored procedure.
-- Giao diện build với `VITE_BASE=/mini-erp/` để chạy dưới đường dẫn con; router và axios đọc `import.meta.env.BASE_URL`, nên mặc định vẫn chạy ở `/`.
+- Giao diện build với `VITE_BASE=/erp/` để chạy dưới đường dẫn con; router và axios đọc `import.meta.env.BASE_URL`, nên mặc định vẫn chạy ở `/`.
 - Cấu hình deploy (Render Blueprint, Vercel) nằm ở repo [hanlo-dotnet](https://github.com/ductt92/hanlo-dotnet), deploy chung với Hán Lộ.

@@ -12,10 +12,10 @@ const form = reactive({ username: 'admin', password: 'Password@123' })
 const loading = ref(false)
 const slow = ref(false)
 const demo = [
-  { u: 'admin', r: 'Quản trị – toàn quyền' },
-  { u: 'manager', r: 'Quản lý – duyệt đơn, công nợ' },
-  { u: 'staff', r: 'Nhân viên – tạo đơn mua' },
-  { u: 'warehouse', r: 'Thủ kho – nhập / xuất kho' }
+  { u: 'admin', r: 'Quản trị – toàn quyền, khoá sổ' },
+  { u: 'manager', r: 'Quản lý – duyệt đơn mua / bán, công nợ, kế toán' },
+  { u: 'staff', r: 'Nhân viên – lập đơn mua, đơn bán, báo giá' },
+  { u: 'warehouse', r: 'Thủ kho – nhập kho, giao hàng, kiểm kê' }
 ]
 
 async function submit() {
@@ -38,8 +38,8 @@ async function submit() {
   <main class="login">
     <section class="login__card card">
       <span class="login__seal" aria-hidden="true">仓</span>
-      <h1 class="login__title">Mini ERP</h1>
-      <p class="login__meta">Quản lý kho &amp; mua hàng: đơn mua, duyệt, nhập kho, tồn kho và công nợ nhà cung cấp.</p>
+      <h1 class="login__title">ERP</h1>
+      <p class="login__meta">Mua hàng, bán hàng, kho và kế toán: duyệt đơn 2 cấp, nhập từng phần, bán theo bảng giá, công nợ có tuổi nợ và sổ kế toán kép.</p>
       <el-form label-position="top" class="login__form" @submit.prevent="submit">
         <el-form-item label="Tên đăng nhập"><el-input v-model="form.username" prefix-icon="User" size="large" autocomplete="username" /></el-form-item>
         <el-form-item label="Mật khẩu">

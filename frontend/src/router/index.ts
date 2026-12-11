@@ -52,7 +52,7 @@ router.beforeEach((to) => {
   const auth = useAuthStore()
   if (!to.meta.public && !auth.isLoggedIn) return { path: '/login', query: { redirect: to.fullPath } }
   if (to.meta.policy && !auth.can(to.meta.policy)) return '/'
-  document.title = `${to.meta.title ?? ''} · Mini ERP`
+  document.title = `${to.meta.title ?? ''} · ERP`
 })
 
 export default router

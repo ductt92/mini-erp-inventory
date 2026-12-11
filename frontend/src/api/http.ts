@@ -29,7 +29,7 @@ http.interceptors.response.use(
     if (err.response?.status === 401 && !err.config?.url?.includes('/auth/login')) {
       localStorage.removeItem('token')
       localStorage.removeItem('user')
-      // về trang đăng nhập của app, kể cả khi chạy dưới đường dẫn con (/mini-erp/)
+      // về trang đăng nhập của app, kể cả khi chạy dưới đường dẫn con (/erp/)
       const login = `${import.meta.env.BASE_URL}login`
       if (location.pathname !== login) location.href = login
     } else if (err.response?.status === 403) {

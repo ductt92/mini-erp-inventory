@@ -106,7 +106,7 @@ function logout() {
     <aside class="side">
       <router-link to="/" class="brand">
         <span class="brand__mark" aria-hidden="true">仓</span>
-        <span><b>Mini ERP</b><small>Kho &amp; mua hàng</small></span>
+        <span><b>ERP</b><small>Mua bán · Kho · Kế toán</small></span>
       </router-link>
       <AppNav :groups="visibleMenu" :active="active" />
       <div class="side__foot">
@@ -125,7 +125,7 @@ function logout() {
         <header class="mbar">
           <router-link to="/" class="brand">
             <span class="brand__mark" aria-hidden="true">仓</span>
-            <span><b>Mini ERP</b></span>
+            <span><b>ERP</b></span>
           </router-link>
           <button class="who__avatar" style="border: 0; cursor: pointer" :aria-label="`Tài khoản ${auth.user?.fullName ?? ''}`"
                   @click="menuOpen = true">{{ initials }}</button>
@@ -156,7 +156,7 @@ function logout() {
       <template #header>
         <span class="brand">
           <span class="brand__mark" aria-hidden="true">仓</span>
-          <span><b>Mini ERP</b><small>Kho &amp; mua hàng</small></span>
+          <span><b>ERP</b><small>Mua bán · Kho · Kế toán</small></span>
         </span>
       </template>
       <AppNav :groups="visibleMenu" :active="active" @navigate="menuOpen = false" />
